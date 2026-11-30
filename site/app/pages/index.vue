@@ -320,10 +320,10 @@ const stackItems = [
           </ul>
         </div>
 
-        <div class="fr -compatibility">
+        <div class="seg -compatibility">
           <NuxtLink class="link" to="/docs/client#nuxt-fetch-types">
-            <span class="seg">
-              <span class="fr -heading">
+            <span class="fr">
+              <span class="g -heading">
                 <Icon class="pv-icon" name="simple-icons:nuxt" size="2.7rem" aria-hidden="true" />
                 <strong class="strong">Nuxt 4.6 &amp; 4.7</strong>
               </span>
@@ -340,8 +340,8 @@ const stackItems = [
           </NuxtLink>
 
           <NuxtLink class="link" to="/docs/getting-started#compatibility">
-            <span class="seg">
-              <span class="fr -heading">
+            <span class="fr">
+              <span class="g -heading">
                 <Icon class="pv-icon" name="lucide:zap" size="2.7rem" aria-hidden="true" />
                 <strong class="strong">Nitro 3 Ready</strong>
               </span>
@@ -356,6 +356,10 @@ const stackItems = [
           </NuxtLink>
         </div>
       </div>
+    </section>
+
+    <section class="section -comparison" aria-labelledby="response-comparison">
+      <ResponseComparison />
     </section>
 
     <section
@@ -475,6 +479,12 @@ const stackItems = [
     width: min(var(--page-max), calc(100% - var(--page-gutter)));
     margin: 0 auto;
 
+    &.-comparison {
+      position: relative;
+      max-width: 54rem;
+      margin-bottom: var(--space-700);
+    }
+
     &.-hero {
       position: relative;
       isolation: isolate;
@@ -519,7 +529,7 @@ const stackItems = [
             }
           }
 
-          > .fr.-compatibility {
+          > .seg.-compatibility {
             display: grid;
             grid-template-columns: repeat(2, minmax(0, 1fr));
             gap: var(--space-150);
@@ -548,12 +558,12 @@ const stackItems = [
               padding: var(--space-200) clamp(var(--space-200), 4vw, var(--space-300));
               text-decoration: none;
 
-              > .seg {
+              > .fr {
                 display: grid;
                 justify-items: center;
                 gap: var(--space-050);
 
-                > .fr.-heading {
+                > .g.-heading {
                   display: flex;
                   align-items: center;
                   gap: var(--space-150);
@@ -891,7 +901,7 @@ const stackItems = [
             font-size: clamp(var(--text-hero-mobile-min), 7.7vw, var(--text-hero-mobile-max));
           }
 
-          > .fr.-compatibility {
+          > .seg.-compatibility {
             grid-template-columns: 1fr;
             max-width: 36rem;
           }
