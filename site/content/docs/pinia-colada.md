@@ -21,7 +21,7 @@ The Colada Nuxt module performs SSR prefetching, serialization, and hydration. N
 
 ## Queries
 
-On Nuxt 4.6 with [native fetch types](/docs/client#nuxt-fetch-types) enabled,
+On Nuxt 4.6 or 4.7 with [native fetch types](/docs/client#nuxt-fetch-types) enabled,
 pass a same-origin URL for a JSON `GET` endpoint. The adapter builds the cache
 key from the URL and query and forwards incoming request headers during SSR.
 

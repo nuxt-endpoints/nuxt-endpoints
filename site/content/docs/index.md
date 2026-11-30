@@ -6,7 +6,7 @@ description: Validate a Nuxt route and get status-aware response types in $fetch
 Start with one server route. Declare its inputs and HTTP responses with Zod, Valibot, or Effect Schema. The same schemas drive validation on the server, types in your Nuxt client, and the OpenAPI document.
 
 - **Runtime validation** — `params`, `query`, `headers`, and `body` are validated before your handler runs. Handler code sees parsed schema output, so coercion and transforms are already applied.
-- **Nuxt 4.6 typed fetch** — Nuxt infers declared body and query inputs and successful responses. Enable the module’s native fetch types to narrow declared JSON error bodies by HTTP status.
+- **Nuxt 4.6 and 4.7 typed fetch** — Nuxt infers declared body and query inputs and successful responses. Enable the module’s native fetch types to narrow declared JSON error bodies by HTTP status.
 - **OpenAPI 3.1** — a document generated from the same schemas, served at `/_endpoints/schema`. There is no separate spec to maintain, so it cannot go stale.
 - **Progressive forms** — `useEndpointForm` projects native GET and POST forms from the same contract, including no-JavaScript submissions and typed enhanced results.
 

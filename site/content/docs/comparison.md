@@ -7,7 +7,7 @@ Nuxt Endpoints adds a typed, validated contract around ordinary Nuxt server rout
 
 ## Plain Nuxt `$fetch` typing
 
-On Nuxt 4.6, `experimental.routeTypedFetch` uses the server route and method to type `$fetch` and `useFetch`. Nuxt checks body and query inputs when their types are exposed by the handler and infers its successful response. [Nuxt 4.6 release notes](https://github.com/nuxt/nuxt/releases/tag/v4.6.0).
+On Nuxt 4.6 and 4.7, `experimental.routeTypedFetch` uses the server route and method to type `$fetch` and `useFetch`. Nuxt checks body and query inputs when their types are exposed by the handler and infers its successful response. [Nuxt 4.6 release notes](https://github.com/nuxt/nuxt/releases/tag/v4.6.0).
 
 Nuxt Endpoints supplies those input types from `defineEndpoint({ validate, responses, handler })`. With native fetch types enabled, the module also types declared request headers and connects each declared status to its JSON body. For example, `error.value?.status === 409` narrows `error.value.data` in `useFetch`. The same contract validates incoming requests and generates OpenAPI. [Configuration and examples](/docs/client#nuxt-fetch-types).
 

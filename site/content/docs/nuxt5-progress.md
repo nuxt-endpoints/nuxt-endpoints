@@ -3,7 +3,7 @@ title: Nuxt 5 prototype
 description: Archive of the September 2026 H3, Nitro, and fetchdts integration prototype.
 ---
 
-These notes describe a September 2026 prototype. For the Nuxt 4.6 setup and status-aware fetch examples, see [Calling endpoints](/docs/client#nuxt-fetch-types).
+These notes describe a September 2026 prototype. For the Nuxt 4.6 and 4.7 setup and status-aware fetch examples, see [Calling endpoints](/docs/client#nuxt-fetch-types).
 
 ## Archived prototype and upstream forks
 

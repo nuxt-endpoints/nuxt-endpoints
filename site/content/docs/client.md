@@ -1,13 +1,13 @@
 ---
 title: Calling endpoints
-description: Use Nuxt 4.6 typed fetch to read success and error bodies, or call the generated endpoint client.
+description: Use Nuxt typed fetch to read success and error bodies, or call the generated endpoint client.
 ---
 
 Call a JSON endpoint with Nuxt’s `$fetch` or `useFetch`. The module also generates `$endpoint` and `useEndpoint` for applications using its request objects.
 
 ## Nuxt fetch types
 
-On Nuxt 4.6, enable `routeTypedFetch` and opt into `client.nativeFetch` to
+On Nuxt 4.6 or 4.7, enable `routeTypedFetch` and opt into `client.nativeFetch` to
 use a route's endpoint contract with Nuxt's auto-imported `$fetch` and
 `useFetch` (also available from `#imports`).
 
@@ -66,7 +66,7 @@ if (error.value?.status === 409) {
 }
 ```
 
-Nuxt 4.6 permits omitting the whole query option. A supplied query is checked against its schema, and the server validates each incoming request. With `ignoreResponseError: true`, check the HTTP status before reading fields from `response._data`: an undeclared status can carry an unknown body.
+Nuxt permits omitting the whole query option. A supplied query is checked against its schema, and the server validates each incoming request. With `ignoreResponseError: true`, check the HTTP status before reading fields from `response._data`: an undeclared status can carry an unknown body.
 
 A single `onResponse` callback also narrows the response body by status.
 Undeclared statuses have an unknown body. `error.value.data` stays unknown

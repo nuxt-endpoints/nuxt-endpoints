@@ -3,7 +3,7 @@ title: Responses
 description: Work with status-aware endpoint results or raw Web Responses.
 ---
 
-## Reading a JSON error in Nuxt 4.6
+## Reading a JSON error with Nuxt typed fetch
 
 With [native fetch types enabled](/docs/client#nuxt-fetch-types), `useFetch` keeps the successful body in `data.value`. For a route that declares a `404` with a `message` field, check `error.value?.status === 404` before reading `error.value.data?.message`. For both success and error branches in a single response object, use `$fetch.raw` with `ignoreResponseError: true`.
 

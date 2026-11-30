@@ -7,7 +7,7 @@ useHead({
     {
       name: 'description',
       content:
-        'Extend Nuxt 4.6 typed fetch with status-specific JSON responses from your server routes. Use the same endpoint schemas for validation and OpenAPI.',
+        'Extend Nuxt typed fetch with status-specific JSON responses from your server routes. Use the same endpoint schemas for validation and OpenAPI.',
     },
   ],
 })
@@ -324,7 +324,7 @@ const stackItems = [
           <span class="seg">
             <span class="fr -heading">
               <Icon class="pv-icon" name="simple-icons:nuxt" size="2.7rem" aria-hidden="true" />
-              <strong class="strong">Nuxt 4.6</strong>
+              <strong class="strong">Nuxt 4.6 &amp; 4.7</strong>
             </span>
             <span class="text -status">Typed fetch</span>
           </span>

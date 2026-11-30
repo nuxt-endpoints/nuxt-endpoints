@@ -5,7 +5,7 @@ description: The drift problem in plain Nuxt apps, and the single-contract idea 
 
 ## The problem
 
-A booking endpoint can return a booking ID with `201` or a conflict reason with `409`. Nuxt 4.6’s route-typed fetch can check the submitted body and infer the successful result. To display the conflict reason, the component also needs to know which JSON shape belongs to `409`.
+A booking endpoint can return a booking ID with `201` or a conflict reason with `409`. Nuxt’s route-typed fetch can check the submitted body and infer the successful result. To display the conflict reason, the component also needs to know which JSON shape belongs to `409`.
 
 ## The idea
 
