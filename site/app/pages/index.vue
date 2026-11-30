@@ -320,23 +320,41 @@ const stackItems = [
           </ul>
         </div>
 
-        <NuxtLink class="link -native-fetch" to="/docs/client#nuxt-fetch-types">
-          <span class="seg">
-            <span class="fr -heading">
-              <Icon class="pv-icon" name="simple-icons:nuxt" size="2.7rem" aria-hidden="true" />
-              <strong class="strong">Nuxt 4.6 &amp; 4.7</strong>
+        <div class="fr -compatibility">
+          <NuxtLink class="link" to="/docs/client#nuxt-fetch-types">
+            <span class="seg">
+              <span class="fr -heading">
+                <Icon class="pv-icon" name="simple-icons:nuxt" size="2.7rem" aria-hidden="true" />
+                <strong class="strong">Nuxt 4.6 &amp; 4.7</strong>
+              </span>
+              <span class="text -status">Typed fetch</span>
             </span>
-            <span class="text -status">Typed fetch</span>
-          </span>
-          <span class="text">
-            Enable route-typed fetch and the module’s native fetch types to narrow a JSON response
-            by its HTTP status.
-            <span class="value -detail">
-              View configuration
-              <Icon class="pv-icon" name="lucide:arrow-right" size="0.8rem" aria-hidden="true" />
+            <span class="text">
+              Enable route-typed fetch and the module’s native fetch types to narrow a JSON response
+              by its HTTP status.
+              <span class="value -detail">
+                View configuration
+                <Icon class="pv-icon" name="lucide:arrow-right" size="0.8rem" aria-hidden="true" />
+              </span>
             </span>
-          </span>
-        </NuxtLink>
+          </NuxtLink>
+
+          <NuxtLink class="link" to="/docs/getting-started#compatibility">
+            <span class="seg">
+              <span class="fr -heading">
+                <Icon class="pv-icon" name="lucide:zap" size="2.7rem" aria-hidden="true" />
+                <strong class="strong">Nitro 3 Ready</strong>
+              </span>
+            </span>
+            <span class="text">
+              Opt into Nitro 3 on Nuxt 4.7 with the default compatibility layer.
+              <span class="value -detail">
+                View setup
+                <Icon class="pv-icon" name="lucide:arrow-right" size="0.8rem" aria-hidden="true" />
+              </span>
+            </span>
+          </NuxtLink>
+        </div>
       </div>
     </section>
 
@@ -501,13 +519,18 @@ const stackItems = [
             }
           }
 
-          > .link {
-            &.-native-fetch {
+          > .fr.-compatibility {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: var(--space-150);
+            width: min(100%, 54rem);
+            margin-top: var(--space-100);
+
+            > .link {
               display: grid;
-              width: min(100%, 36rem);
+              align-content: center;
               justify-items: center;
               gap: var(--space-075);
-              margin-top: var(--space-100);
               overflow: hidden;
               border: var(--stroke-default) solid
                 color-mix(in srgb, var(--stack-nuxt) 34%, var(--line));
@@ -536,6 +559,7 @@ const stackItems = [
                   gap: var(--space-150);
 
                   > .pv-icon {
+                    flex: none;
                     color: var(--stack-nuxt);
                   }
 
@@ -865,6 +889,11 @@ const stackItems = [
         > .unit.-copy {
           > .title {
             font-size: clamp(var(--text-hero-mobile-min), 7.7vw, var(--text-hero-mobile-max));
+          }
+
+          > .fr.-compatibility {
+            grid-template-columns: 1fr;
+            max-width: 36rem;
           }
 
           > .seg {
