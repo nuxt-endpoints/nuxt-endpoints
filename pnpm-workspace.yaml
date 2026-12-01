@@ -7,3 +7,4 @@ allowBuilds:
 minimumReleaseAgeExclude:
   - '@nagi-labs/eslint-plugin-nagi-css@0.3.0'
   - '@nagi-labs/nagi-css-core@0.3.0'
+  - '@pinia/colada@2.0.0'

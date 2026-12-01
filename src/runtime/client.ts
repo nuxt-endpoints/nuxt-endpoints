@@ -286,7 +286,10 @@ export type EndpointCallQueryOptions<ROUTE extends EndpointRouteEntry> = {
 
 export type EndpointCallMutationOptions<ROUTE extends EndpointRouteEntry> = {
   key: EndpointCacheKey<ROUTE['method']>
-  mutation: () => Promise<EndpointResultData<ROUTE>>
+  mutation: (
+    _variables?: void,
+    context?: { signal?: AbortSignal },
+  ) => Promise<EndpointResultData<ROUTE>>
 }
 
 export type EndpointPaginationPage<ROUTE extends EndpointRouteEntry> =
@@ -935,7 +938,10 @@ type EndpointCallQueryOptionsRuntime = {
 
 type EndpointCallMutationOptionsRuntime = {
   key: EndpointCacheKey
-  mutation: () => Promise<EndpointResultDataRuntime>
+  mutation: (
+    _variables?: void,
+    context?: { signal?: AbortSignal },
+  ) => Promise<EndpointResultDataRuntime>
 }
 
 export type EndpointCallInfiniteQueryOptionsRuntime = {
@@ -1289,7 +1295,7 @@ export function endpointUrlMutationOptions(
   path: string,
   options: Record<string, unknown>,
   fetcher?: EndpointFetcherRuntime,
-) {
+): EndpointCallMutationOptionsRuntime {
   const { method, body, query, headers, idempotencyKey, mediaType } = options
   const input = { body, query, headers, idempotencyKey, mediaType }
   const route = matchEndpointUrl(path, String(method).toLowerCase())
@@ -1299,7 +1305,7 @@ export function endpointUrlMutationOptions(
   const request = createEndpointRequest(route, input, { fetcher, resolvedPath: path })
   return {
     key: createRequestQueryKey({ ...route, path }, request.options),
-    mutation: () => request.result().then(toEndpointResultData),
+    mutation: (_variables, context) => request.result(context?.signal).then(toEndpointResultData),
   }
 }
 
@@ -1706,7 +1712,8 @@ function createEndpointCall(
       ? {
           mutationOptions: () => ({
             key: createRequestQueryKey(route, request.options),
-            mutation: () => queryRequest.result().then(toEndpointResultData),
+            mutation: (_variables, context) =>
+              queryRequest.result(context?.signal).then(toEndpointResultData),
           }),
         }
       : {}),

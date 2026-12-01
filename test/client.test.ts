@@ -130,8 +130,9 @@ describe('createEndpointClient', () => {
     const match = createEndpointUrlMatcher(routes, [{ path: '/api/users/admin', method: 'put' }])
     expect(() => match('/api/users/admin', 'put')).toThrow(/Unknown endpoint/)
     const update = endpointUrlMutationOptions(match, '/api/users/a:b', options)
+    const signal = new AbortController().signal
     expect(fetchMock).not.toHaveBeenCalled()
-    await update.mutation()
+    await update.mutation(undefined, { signal })
     await update.mutation()
     await endpointUrlMutationOptions(match, '/api/users/a:b', options).mutation()
     await endpointUrlMutationOptions(match, '/api/users/me', options).mutation()
@@ -141,6 +142,8 @@ describe('createEndpointClient', () => {
     expect(keys[2]).not.toBe(keys[0])
     expect(keys[3]).toBeUndefined()
     expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/users/a:b')
+    expect(fetchMock.mock.calls[0]?.[1].signal).toBe(signal)
+    expect(fetchMock.mock.calls[1]?.[1].signal).toBeUndefined()
   })
 
   it('forwards the cursor and abort signal for a paginated URL', async () => {
@@ -515,11 +518,14 @@ describe('createEndpointClient', () => {
     ])
     const request = client('/api/items', { method: 'post', body: { amount: 100 } })
     const options = mutationOptions(request)
+    const signal = new AbortController().signal
 
-    await options.mutation()
+    await options.mutation(undefined, { signal })
     await options.mutation()
 
     expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock.mock.calls[0]?.[1].signal).toBe(signal)
+    expect(fetchMock.mock.calls[1]?.[1].signal).toBeUndefined()
     const firstHeaders = fetchMock.mock.calls[0]![1].headers as Record<string, string>
     const secondHeaders = fetchMock.mock.calls[1]![1].headers as Record<string, string>
     expect(firstHeaders['Idempotency-Key']).toBe(secondHeaders['Idempotency-Key'])

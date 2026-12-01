@@ -220,7 +220,7 @@ export type NativeMutationOptions = {
     options: { method: Method } & UrlInputs<MatchedRoute<NoInfer<Path>, Lowercase<NoInfer<Method>>>>,
   ): {
     key: import('${toImportPath(resolve('./runtime'))}').EndpointCacheKey<Lowercase<Method>>
-    mutation: () => Promise<NativeResult<Path, Lowercase<Method>>>
+    mutation: (_variables?: void, context?: { signal?: AbortSignal }) => Promise<NativeResult<Path, Lowercase<Method>>>
   }
 } & typeof import('${toImportPath(resolve('./runtime/colada'))}').mutationOptions
 

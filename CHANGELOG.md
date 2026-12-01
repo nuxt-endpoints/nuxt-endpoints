@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.1 - 2026-12-01
+
+- Forward Pinia Colada 2's mutation cancellation signal to the HTTP request
+  for both request-object and URL-based `mutationOptions()`.
+
 ## 0.14.0 - 2026-11-26
 
 - Support the experimental Nitro 3 server on Nuxt 4.7 with Nuxt's default
