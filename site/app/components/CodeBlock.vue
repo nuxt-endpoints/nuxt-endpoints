@@ -78,5 +78,13 @@ function hashSnippet(input: string) {
   > .pre.-fallback {
     background: var(--code-bg);
   }
+
+  @media (max-width: 640px) {
+    > .figcaption {
+      padding: var(--space-100) var(--space-150);
+      font-size: var(--text-2xs);
+      font-weight: 600;
+    }
+  }
 }
 </style>
