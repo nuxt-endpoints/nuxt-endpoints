@@ -250,7 +250,7 @@ pre code {
   }
 
   pre code {
-    font-size: 0.72rem;
+    font-size: var(--text-2xs);
     line-height: 1.5;
   }
 }
