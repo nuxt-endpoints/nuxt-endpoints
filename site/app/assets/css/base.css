@@ -244,15 +244,13 @@ pre code {
   white-space: inherit;
 }
 
-/* Code lines are never wrapped, so on a phone the only lever on how much of a
-   line is visible before it scrolls is the type size. */
 @media (max-width: 640px) {
   pre {
-    padding: 0.8rem;
+    padding: var(--space-150);
   }
 
   pre code {
-    font-size: 0.76rem;
+    font-size: 0.72rem;
     line-height: 1.5;
   }
 }
@@ -407,14 +405,6 @@ pre code {
 
   h2 {
     font-size: 1.45rem;
-  }
-
-  pre {
-    padding: 0.85rem;
-  }
-
-  pre code {
-    font-size: 0.78rem;
   }
 }
 
