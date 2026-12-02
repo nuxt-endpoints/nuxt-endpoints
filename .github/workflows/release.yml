@@ -71,7 +71,7 @@ jobs:
         run: tar -tzf /tmp/nuxt-endpoints.tgz
 
       - name: Test release artifact
-        run: vp run test:package /tmp/nuxt-endpoints.tgz 4.5.0
+        run: vp run test:package /tmp/nuxt-endpoints.tgz 4.4.2
 
       - name: Stage package on npm
         env:

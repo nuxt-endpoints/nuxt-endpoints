@@ -3,11 +3,11 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const arguments_ = process.argv.slice(2)
 if (arguments_[0] === '--') arguments_.shift()
-const [tarballArgument, nuxtVersion = '4.5.0', nitroVersion] = arguments_
+const [tarballArgument, nuxtVersion = '4.4.2', nitroVersion] = arguments_
 
 if (!tarballArgument) {
   throw new Error('Usage: smoke-packed-package.mjs <package.tgz> [nuxt-version] [nitro-version]')
@@ -16,11 +16,15 @@ if (!tarballArgument) {
 const tarballPath = isAbsolute(tarballArgument)
   ? tarballArgument
   : resolve(process.cwd(), tarballArgument)
+const tsc = fileURLToPath(
+  new URL('./bin/tsc', import.meta.resolve('@typescript/native/package.json')),
+)
 const smokeRoot = await mkdtemp(join(tmpdir(), 'nuxt-endpoints-package-smoke-'))
 let application
 let applicationOutput = ''
 
 try {
+  await mkdir(join(smokeRoot, 'app'), { recursive: true })
   await mkdir(join(smokeRoot, 'server/api'), { recursive: true })
   await mkdir(join(smokeRoot, 'server/endpoints'), { recursive: true })
 
@@ -57,6 +61,38 @@ try {
   modules: ['nuxt-endpoints'],
   endpoints: { openApi: true },
 })
+`,
+  )
+  await writeFile(
+    join(smokeRoot, 'app/app.vue'),
+    `<script setup lang="ts">
+import { fetchEchoes } from './echo'
+
+const { direct, asyncData } = await fetchEchoes()
+</script>
+
+<template>
+  <p>{{ direct }} / {{ asyncData }}</p>
+</template>
+`,
+  )
+  await writeFile(
+    join(smokeRoot, 'app/echo.ts'),
+    `export async function fetchEchoes() {
+  const request = $endpoint('/api/echo', {
+    method: 'post',
+    body: { message: 'direct-client' },
+  })
+  const { data } = await useEndpoint('/api/echo', {
+    method: 'post',
+    body: { message: 'async-data-client' },
+  })
+  const response = await request
+  if (response.status !== 201 || data.value?.status !== 201) {
+    throw new Error('Expected both generated clients to return status 201.')
+  }
+  return { direct: response.body.message, asyncData: data.value.body.message }
+}
 `,
   )
   await writeFile(
@@ -163,6 +199,7 @@ export default defineEndpoint({
   assertSymbolExcludes(serverImports, 'createResponse', 'createResponse server auto-import')
   assertSymbolExcludes(serverImports, 'respond', 'respond server auto-import')
 
+  run(process.execPath, [tsc, '--pretty', 'false', '-p', '.nuxt/tsconfig.app.json'], smokeRoot)
   run('vp', ['exec', 'nuxi', 'build'], smokeRoot)
 
   const port = await getAvailablePort()
@@ -206,6 +243,13 @@ export default defineEndpoint({
   })
   assertEqual(echo.status, 201, 'endpoint response status')
   assertEqual((await echo.json()).message, 'hello', 'endpoint response body')
+  const page = await fetch(baseURL)
+  assertEqual(page.status, 200, 'generated client SSR status')
+  assertIncludes(
+    await page.text(),
+    '<p>direct-client / async-data-client</p>',
+    'generated client SSR',
+  )
   const platform = nitroVersion
     ? `Nuxt ${nuxtVersion} and Nitro ${nitroVersion}`
     : `Nuxt ${nuxtVersion}`

@@ -141,9 +141,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - nuxt-version: '4.5.0'
+          - nuxt-version: '4.4.2'
             node-version: 22.19.0
-          - nuxt-version: '^4.5.0'
+          - nuxt-version: '^4.4.2'
             node-version: 22.22.3
 
     steps:

@@ -181,7 +181,7 @@ const nuxtEndpointsModule: NuxtEndpointsModule = defineNuxtModule<EndpointsModul
     name: `nuxt-${moduleName}`,
     configKey: camelCase(moduleName),
     compatibility: {
-      nuxt: '^4.5.0',
+      nuxt: '^4.4.2',
     },
   },
   // All defaulting is centralized in `resolveModuleOptions` so there is a single

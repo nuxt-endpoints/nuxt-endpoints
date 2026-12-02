@@ -6,8 +6,8 @@ Last consolidated: 2026-09-08
 
 ## Product boundary
 
-Nuxt Endpoints supports Nuxt 4.5+ today and brings the route-contract model
-being developed for the Nuxt 5 generation to that support line.
+Nuxt Endpoints brings the route-contract model being developed for Nuxt 5 to
+Nuxt 4.4.2 and later Nuxt 4 releases.
 
 The public product boundary is:
 
@@ -31,7 +31,7 @@ instead of silently changing semantics.
 
 ## Development and prototype history
 
-`main` is the published Nuxt 4.5+ line using Nitro 2 and H3 1 compatibility
+`main` uses Nitro 2 and H3 1 compatibility
 adapters. The [archived Nuxt 5 prototype](https://github.com/nuxt-endpoints/nuxt-endpoints/tree/archive/nuxt5-prototype)
 records the experimental integration with the H3, Nitro, and fetchdts forks.
 Nuxt 4.7 provides an experimental Nitro 3 setup for further compatibility work.

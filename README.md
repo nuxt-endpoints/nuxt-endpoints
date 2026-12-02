@@ -59,7 +59,7 @@ else if (data.value) console.log(data.value.name)
 </script>
 ```
 
-For Nuxt 4.5 client options and Nuxt 4.7 support with Nitro 2 or experimental Nitro 3, see [Compatibility](https://nuxt-endpoints.github.io/nuxt-endpoints/docs/getting-started#compatibility).
+Nuxt Endpoints supports Nuxt 4.4.2 and later Nuxt 4 releases. On Nuxt 4.4 and 4.5, use the generated `$endpoint` and `useEndpoint` clients. See [Compatibility](https://nuxt-endpoints.github.io/nuxt-endpoints/docs/getting-started#compatibility) for Nitro version support.
 
 ## Contributing
 

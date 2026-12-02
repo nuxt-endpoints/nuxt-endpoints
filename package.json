@@ -128,7 +128,7 @@
   "peerDependencies": {
     "@pinia/colada": ">=1.4.3",
     "effect": "^3.21.0",
-    "nuxt": "^4.5.0",
+    "nuxt": "^4.4.2",
     "valibot": "^1.4.0",
     "zod": "^4.2.0"
   },

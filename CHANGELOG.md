@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Lower the minimum supported Nuxt version to 4.4.2. Native fetch typing
+  continues to require Nuxt 4.6 or later.
+
 ## 0.14.1 - 2026-12-01
 
 - Forward Pinia Colada 2's mutation cancellation signal to the HTTP request
