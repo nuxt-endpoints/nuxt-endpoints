@@ -190,7 +190,7 @@ const playgroundEditorTheme = EditorView.theme({
     minHeight: '18rem',
     backgroundColor: 'transparent',
     color: 'var(--code-ink)',
-    fontSize: '0.82rem',
+    fontSize: 'var(--mobile-code-font-size, 0.82rem)',
   },
   '.cm-scroller': {
     minHeight: '18rem',
@@ -938,7 +938,7 @@ declare function $endpoint(
                     border-radius: var(--radius-md);
                     background: var(--code-bg);
                     color: var(--code-ink);
-                    font-size: var(--text-xs);
+                    font-size: var(--mobile-code-font-size, var(--text-xs));
                     white-space: pre-wrap;
                   }
                 }
@@ -957,7 +957,7 @@ declare function $endpoint(
                 display: grid;
                 min-width: max-content;
                 font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
-                font-size: var(--text-xs);
+                font-size: var(--mobile-code-font-size, var(--text-xs));
                 line-height: 1.45;
 
                 > .value {
@@ -1026,7 +1026,7 @@ declare function $endpoint(
                           border-radius: var(--radius-md);
                           background: var(--code-bg);
                           color: var(--code-ink);
-                          font-size: var(--text-xs);
+                          font-size: var(--mobile-code-font-size, var(--text-xs));
                           white-space: pre-wrap;
                         }
                       }

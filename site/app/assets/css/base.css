@@ -239,19 +239,29 @@ pre code {
   display: block;
   min-width: max-content;
   color: inherit;
-  font-size: 0.84rem;
+  font-size: var(--mobile-code-font-size, var(--text-sm));
   line-height: 1.55;
   white-space: inherit;
 }
 
 @media (max-width: 640px) {
+  :root {
+    --mobile-code-font-size: var(--text-2xs);
+  }
+
   pre {
     padding: var(--space-150);
+    font-size: var(--mobile-code-font-size);
   }
 
   pre code {
-    font-size: var(--text-2xs);
     line-height: 1.5;
+  }
+
+  pre,
+  .ne-type-playground .cm-editor {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
   }
 }
 
@@ -388,7 +398,6 @@ pre code {
 @media (max-width: 620px) {
   .ne-type-playground .cm-editor {
     min-height: 14rem;
-    font-size: var(--text-xs);
   }
 }
 
