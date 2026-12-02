@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.2 - 2026-12-02
 
 - Lower the minimum supported Nuxt version to 4.4.2. Native fetch typing
   continues to require Nuxt 4.6 or later.
