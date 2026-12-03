@@ -133,17 +133,23 @@ if (nuxtMajor === 4 && nuxtMinor >= 6) {
 const authorizationFixture = 'test/fixtures/authorization'
 const nuxi = join(repositoryRoot, 'node_modules/.bin/nuxi')
 await run(nuxi, ['prepare', authorizationFixture])
-await run(process.execPath, [
-  tsc,
-  '--pretty',
-  'false',
-  '-p',
-  join(authorizationFixture, '.nuxt/tsconfig.server.json'),
-  '--lib',
-  'esnext,dom,dom.iterable',
-  '--noUncheckedIndexedAccess',
-  'false',
-])
+// The fixture imports this package's TS source directly. Compile that source
+// against its installed dependencies while retaining Nuxt's server includes
+// (auto-imports and the generated authorization module augmentation).
+const authorizationConfig = join(authorizationFixture, '.nuxt/authorization-fixture.json')
+await writeFile(
+  authorizationConfig,
+  JSON.stringify({
+    extends: './tsconfig.server.json',
+    compilerOptions: {
+      lib: ['esnext', 'dom', 'dom.iterable'],
+      noUncheckedIndexedAccess: false,
+      paths: {},
+      types: ['node', 'nitropack'],
+    },
+  }),
+)
+await run(process.execPath, [tsc, '--pretty', 'false', '-p', authorizationConfig])
 console.log('authorization fixture types check clean')
 
 const missingDeclaration = await run(nuxi, ['prepare', authorizationFixture], {

@@ -124,7 +124,7 @@ jobs:
       - name: Enable Nitro 3 in the integration fixtures
         run: |
           vp add -D "nitro@$NITRO_VERSION"
-          for fixture in playground test/fixtures/basic test/fixtures/native-fetch test/fixtures/query-auto; do
+          for fixture in playground test/fixtures/authorization test/fixtures/basic test/fixtures/native-fetch test/fixtures/query-auto; do
             printf '{"private":true,"type":"module","dependencies":{"nitro":"%s"}}\n' "$NITRO_VERSION" > "$fixture/package.json"
           done
       - run: vp run test:fixture-types

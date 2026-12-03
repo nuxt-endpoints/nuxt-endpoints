@@ -23,11 +23,8 @@ export function createRuntimeError(options: RuntimeHttpErrorOptions): Error {
 }
 
 export function getRuntimeErrorStatus(error: unknown): number {
-  return createError(
-    typeof error === 'string' || (typeof error === 'object' && error !== null)
-      ? error
-      : 'Internal Server Error',
-  ).statusCode
+  if (typeof error !== 'object' || error === null) return 500
+  return createError(error).statusCode
 }
 
 export function setRuntimeResponseStatus(
