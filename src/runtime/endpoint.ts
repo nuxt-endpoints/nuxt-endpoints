@@ -1670,7 +1670,13 @@ function applyEndpointResponse(event: RuntimeEvent, response: EndpointRuntimeRes
   if (response.headers) {
     setRuntimeResponseHeaders(event, { ...response.headers })
   }
-  return response.explicitStatus && response.status === 204 ? null : response.body
+  if (!response.explicitStatus || response.status !== 204) return response.body
+  if (!(response.body instanceof Response)) return null
+
+  // Let H3 apply the native headers over the declared defaults, preserving cookies.
+  return response.body.status === 204
+    ? response.body
+    : new Response(null, { status: 204, headers: response.body.headers })
 }
 
 // The media type this status promises, or `undefined` when it is plain

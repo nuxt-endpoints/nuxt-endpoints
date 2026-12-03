@@ -83,6 +83,31 @@ describe('media response contracts', () => {
     expect(result).toBe(stream)
   })
 
+  it('preserves native Response headers when sending an explicit 204', async () => {
+    const endpoint = defineEndpointContract({
+      responses: { 204: { media: 'application/octet-stream' } },
+    })
+    const headers = new Headers({ etag: '"v1"', 'content-type': 'text/plain' })
+    headers.append('set-cookie', 'a=1')
+    headers.append('set-cookie', 'b=2')
+
+    for (const native of [
+      new Response(null, { status: 204, headers }),
+      new Response('body', { headers }),
+    ]) {
+      const handler = defineEndpointHandler(endpoint, ({ respond }) => respond(204, native))
+      const result = await handler(createEvent())
+
+      expect(result).toBeInstanceOf(Response)
+      const response = result as Response
+      expect(response.status).toBe(204)
+      expect(response.body).toBeNull()
+      expect(response.headers.get('etag')).toBe('"v1"')
+      expect(response.headers.get('content-type')).toBe('text/plain')
+      expect(response.headers.getSetCookie()).toEqual(['a=1', 'b=2'])
+    }
+  })
+
   it('lets a handler-supplied content-type win over the declared one, case-insensitively', async () => {
     const endpoint = defineEndpointContract({
       responses: {
