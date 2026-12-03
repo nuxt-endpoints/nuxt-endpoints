@@ -83,10 +83,12 @@ process:
 2. Correct the configuration and select **Re-run all jobs** on the tag's
    **Stage npm release** run. If the run is no longer eligible for a rerun,
    use the next release to deliver the changes.
-3. Verify that **Stage package on npm** succeeds. Before approving on npm,
-   confirm the staged version and its tag, then check the current dist-tags
-   again. If that tag already points to the same version or a newer one,
-   leave the recovered package unapproved.
+3. Verify that **Stage package on npm** succeeds. Coordinate with the other
+   maintainers so one person handles approvals for the affected dist-tag.
+   Pause other approvals for that tag while this person checks the staged
+   version, rechecks the live tag, and approves the recovery on npm. If the
+   live tag already points to the same version or a newer one, skip approval.
+   Resume other approvals once the recovery decision is complete.
 
 ## Reporting bugs
 

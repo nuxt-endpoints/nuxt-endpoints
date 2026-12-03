@@ -23,8 +23,19 @@ jobs:
       - name: Checkout release tag
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.release.tag_name }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
+
+      - name: Verify release commit and tag
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
+          test "$(git rev-parse "refs/tags/${RELEASE_TAG}^{commit}")" = "$(git rev-parse HEAD)"
+          jq -e --arg tag "$RELEASE_TAG" --argjson prerelease "$RELEASE_PRERELEASE" '
+            ("v" + .version == $tag) and ((.version | contains("-")) == $prerelease)
+          ' package.json
 
       - name: Setup Vite+
         uses: voidzero-dev/setup-vp@v1
@@ -38,25 +49,6 @@ jobs:
 
       - name: Prepare module development files
         run: vp run dev:prepare
-
-      - name: Verify release tag matches package version
-        env:
-          GITHUB_PRERELEASE: ${{ github.event.release.prerelease }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
-        run: >-
-          vp node -e "const version = require('./package.json').version;
-          if (process.env.RELEASE_TAG !== 'v' + version) {
-            throw new Error('Release tag ' + process.env.RELEASE_TAG +
-            ' does not match package version v' + version)
-          }
-          const packageIsPrerelease = version.includes('-');
-          const releaseIsPrerelease = process.env.GITHUB_PRERELEASE === 'true';
-          if (packageIsPrerelease !== releaseIsPrerelease) {
-            throw new Error('GitHub prerelease flag does not match package version ' + version)
-          }"
-
-      - name: Verify release commit is on main
-        run: git merge-base --is-ancestor HEAD refs/remotes/origin/main
 
       - name: Check
         run: vp run check

@@ -14,7 +14,10 @@ concurrency:
 
 jobs:
   release:
-    if: github.ref == 'refs/heads/main' && vars.RELEASE_PLEASE_APP_CLIENT_ID != ''
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      vars.RELEASE_PLEASE_APP_CLIENT_ID != '' &&
+      vars.NPM_TRUSTED_PUBLISHING_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
