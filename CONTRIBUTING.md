@@ -73,13 +73,20 @@ Before enabling Release Please, set the repository Actions variable
 `NPM_TRUSTED_PUBLISHING_ENABLED` to `true` and configure npm trusted publishing
 for `release.yml` in the `npm` environment with permission to stage packages.
 
-If a GitHub Release is already published and staging was skipped, correct the
-configuration and use **Re-run all jobs** on that tag's **Stage npm release**
-run. Check that **Stage package on npm** succeeds, then approve the staged
-version on npm. If the run cannot be rerun, a maintainer with npm staging access
-can check out that same release tag, install with `vp install --frozen-lockfile`,
-pack with `vp pm pack --out /tmp/nuxt-endpoints.tgz`, and submit the tarball with
-`vp pm stage publish /tmp/nuxt-endpoints.tgz --access public --tag latest --registry https://registry.npmjs.org -- --no-git-checks`.
+If npm staging was skipped for a published GitHub Release, use this recovery
+process:
+
+1. Run `vp exec npm view nuxt-endpoints dist-tags --registry https://registry.npmjs.org`
+   to compare the release version with the current npm distribution tag.
+   The workflow uses `latest` for stable releases and `next` for prereleases.
+   Skip recovery if the tag already points to the target version or a newer one.
+2. Correct the configuration and select **Re-run all jobs** on the tag's
+   **Stage npm release** run. If the run is no longer eligible for a rerun,
+   use the next release to deliver the changes.
+3. Verify that **Stage package on npm** succeeds. Before approving on npm,
+   confirm the staged version and its tag, then check the current dist-tags
+   again. If that tag already points to the same version or a newer one,
+   leave the recovered package unapproved.
 
 ## Reporting bugs
 
