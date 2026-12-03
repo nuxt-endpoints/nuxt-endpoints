@@ -13,6 +13,12 @@
   },
   "overrides": [
     {
+      "files": ["test/fixtures/**/typecheck.ts"],
+      "rules": {
+        "typescript/no-meaningless-void-operator": "off"
+      }
+    },
+    {
       "files": ["test/types/*.test-d.ts"],
       "rules": {
         "typescript/no-floating-promises": "off"
