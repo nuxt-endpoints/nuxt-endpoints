@@ -22,6 +22,8 @@ export default defineNuxtConfig({
 })
 ```
 
+Run `vp exec nuxi prepare` in CI to report missing declarations together with the HTTP method, route, and handler file.
+
 ## Define and call a policy
 
 `defineAutomaticPolicy` and `defineExplicitPolicy` are server auto-imports. You can also import them from `nuxt-endpoints/runtime`. Assign each distinct policy a stable ID. Policies return `{ allow: true, value }` or `{ allow: false }`, synchronously or asynchronously. A denial produces HTTP 403.
@@ -29,10 +31,6 @@ export default defineNuxtConfig({
 Authentication middleware supplies trusted identity and connection information on the request event. In this example, the application supplies session lookup, allocation schemas, and database functions.
 
 ```ts
-import type { ExplicitAuthorizationRequest } from 'nuxt-endpoints/runtime'
-
-type AllocationActor = { staffId: string }
-
 const requireAllocationWrite = defineAutomaticPolicy({
   id: 'allocation:write',
   evaluate({ event }) {
@@ -44,9 +42,10 @@ const requireAllocationWrite = defineAutomaticPolicy({
 
 const canUpdateAllocation = defineExplicitPolicy({
   id: 'allocation:update',
+  contextFrom: requireAllocationWrite,
   openApi: { description: 'The allocation must belong to the caller and be open for editing.' },
   evaluate(
-    { authorizationContext }: ExplicitAuthorizationRequest<AllocationActor>,
+    { authorizationContext },
     { current, draft }: { current: Allocation; draft: AllocationDraft },
   ) {
     if (current.staffId !== authorizationContext.staffId || current.closed) {
@@ -77,6 +76,8 @@ export default defineEndpoint({
   },
 })
 ```
+
+`contextFrom` infers the context for a separately defined explicit policy. Declare the automatic policy on the endpoint to run it. The endpoint checks that its automatic context satisfies the explicit evaluator.
 
 `approval.payload` contains the value approved by the policy and has a shallow readonly type. A save function can require `Approval<'allocation:update', ApprovedAllocation>` and use the ID and values from that payload. TypeScript distinguishes approvals by policy ID. At runtime, the responder checks that the approval was issued for the current endpoint invocation and sends only the response body. The check does not rerun the policy.
 

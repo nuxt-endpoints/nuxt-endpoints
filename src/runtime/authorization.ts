@@ -105,13 +105,16 @@ export function defineExplicitPolicy<
   Context = unknown,
 >(
   policy: Omit<ExplicitPolicy<Id, Input, unknown, Context>, 'kind' | 'evaluate'> & {
+    /** Infer the evaluator context from this automatic policy's successful value. */
+    contextFrom?: AutomaticPolicy<string, Context>
     evaluate: (
       request: ExplicitAuthorizationRequest<Context>,
       input: Input,
     ) => MaybePromise<Decision>
   },
 ): ExplicitPolicy<Id, Input, GrantedValue<Decision>, Context> {
-  return Object.freeze({ ...policy, kind: 'explicit' }) as ExplicitPolicy<
+  const { contextFrom: _contextFrom, ...definition } = policy
+  return Object.freeze({ ...definition, kind: 'explicit' }) as ExplicitPolicy<
     Id,
     Input,
     GrantedValue<Decision>,
@@ -158,7 +161,11 @@ type ExplicitPolicyConstraint<Auth> = [PossibleExplicitPolicy<Auth>] extends [ne
   : [Auth] extends [{ explicit: AnyExplicitPolicy }]
     ? [AutomaticContext<Auth>] extends [PolicyContext<RequiredExplicitPolicy<Auth>>]
       ? unknown
-      : never
+      : {
+          authorization: {
+            explicit: ExplicitPolicy<string, never, unknown, AutomaticContext<Auth>>
+          }
+        }
     : never
 
 export type AuthorizationDeclarationConstraint<Auth> = [UnknownAuthorizationKeys<Auth>] extends [
@@ -229,14 +236,17 @@ type ApprovalResponder<Definition extends EndpointDefinition, Policy extends Any
   options: ApprovalOptions<Policy>,
 ) => AuthorizedResponse<Policy['id'], Status, Body>) &
   (<
-    const Status extends AvailableStatus<Definition> &
-      (ErrorStatus | OptionalApprovalStatus<NormalizeResponses<Definition>>),
+    const Status extends AvailableStatus<Definition>,
     const Body extends ResponseBody<Definition, NoInfer<Status>>,
   >(
     status: Status,
     body: Body,
-    options?: ResponseOptions,
-  ) => StatusResponse<Status, Body>)
+    ...options: [Status] extends [
+      ErrorStatus | OptionalApprovalStatus<NormalizeResponses<Definition>>,
+    ]
+      ? [options?: ResponseOptions]
+      : [options: ApprovalOptions<Policy>]
+  ) => ApprovalBoundReturn<Definition, Policy, Status, Body>)
 
 type ApprovalBoundReturn<
   Definition extends EndpointDefinition,

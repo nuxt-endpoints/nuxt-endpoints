@@ -548,6 +548,7 @@ async function composeHandlers(
   requireAuthorizationDeclaration: boolean,
 ): Promise<EndpointRouteHandler[]> {
   const endpointHandlers: EndpointRouteHandler[] = []
+  const missingDeclarations: string[] = []
   const endpointNames = new Map<string, string>()
 
   // Applies the checks a single detected method has always gone through
@@ -572,9 +573,10 @@ async function composeHandlers(
     }
 
     if (requireAuthorizationDeclaration && !detection.authorizationDeclared) {
-      throw new Error(
-        `[nuxt-endpoints] ${method.toUpperCase()} ${route} (${handler.handler}) requires an authorization declaration. Specify a policy or authorization: 'public'.`,
+      missingDeclarations.push(
+        `${method.toUpperCase()} ${route} (${handler.handler}) requires an authorization declaration.`,
       )
+      return
     }
 
     const { name, idempotency, idempotencyRuntimeGaps, mediaResponse, form, pagination } = detection
@@ -662,6 +664,11 @@ async function composeHandlers(
     registerDetectedMethod(handler, route, handler.method, detection, false)
   }
 
+  if (missingDeclarations.length) {
+    throw new Error(
+      `[nuxt-endpoints] Specify a policy or authorization: 'public' for each method.\n${missingDeclarations.sort().join('\n')}`,
+    )
+  }
   return endpointHandlers
 }
 

@@ -15,7 +15,10 @@ export default defineNuxtConfig({
   compatibilityDate: '2024-08-24',
   nitro: {
     handlers: checkMissing
-      ? [{ route: '/undeclared', method: 'get', handler: resolver.resolve('undeclared.js') }]
+      ? [
+          { route: '/undeclared', method: 'get', handler: resolver.resolve('undeclared.js') },
+          { route: '/undeclared', method: 'patch', handler: resolver.resolve('undeclared.js') },
+        ]
       : [],
   },
 })

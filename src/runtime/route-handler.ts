@@ -781,6 +781,9 @@ export function defineEndpoint<
     /** Not routed on this support line. */
     trace?: never
   },
+  // A root handler selects a single route. Exclude the group overload by arity
+  // so TypeScript reports errors against the matching single-route signature.
+  ...invalidRootHandler: Definition extends { handler: unknown } ? [never] : []
 ): EndpointRouteMethodsEventHandler<
   Definition & {
     validate?: { params?: Params }
@@ -834,6 +837,7 @@ export function defineEndpoint<
 >
 export function defineEndpoint(
   definition: RuntimeMethodsDefinition | RuntimeMethodDefinition,
+  ..._invalidRootHandler: never[]
 ): unknown {
   if ('handler' in definition && typeof definition.handler === 'function') {
     const contract = toEndpointDefinition(definition)
