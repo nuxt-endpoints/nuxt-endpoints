@@ -22,6 +22,11 @@ export function createRuntimeError(options: RuntimeHttpErrorOptions): Error {
   return createError(options)
 }
 
+export function getRuntimeErrorStatus(error: unknown): number {
+  if (typeof error !== 'object' || error === null) return 500
+  return createError(error).statusCode
+}
+
 export function setRuntimeResponseStatus(
   event: RuntimeEvent,
   status: number,

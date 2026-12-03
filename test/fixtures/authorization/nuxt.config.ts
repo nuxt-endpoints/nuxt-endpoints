@@ -1,0 +1,21 @@
+import { createResolver } from '@nuxt/kit'
+import NuxtEndpoints from '../../../src/module'
+
+const resolver = createResolver(import.meta.url)
+
+const checkMissing = process.env.NUXT_ENDPOINTS_TEST_UNDECLARED === '1'
+
+export default defineNuxtConfig({
+  ...(checkMissing ? { buildDir: '.nuxt/undeclared' } : {}),
+  modules: [NuxtEndpoints],
+  endpoints: {
+    authorization: { requireDeclaration: true },
+    openApi: { enabled: true, authorizationExtension: true },
+  },
+  compatibilityDate: '2024-08-24',
+  nitro: {
+    handlers: checkMissing
+      ? [{ route: '/undeclared', method: 'get', handler: resolver.resolve('undeclared.js') }]
+      : [],
+  },
+})

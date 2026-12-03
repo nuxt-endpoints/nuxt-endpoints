@@ -11,6 +11,12 @@ On Nuxt 4.6 and 4.7, `experimental.routeTypedFetch` uses the server route and me
 
 Nuxt Endpoints supplies those input types from `defineEndpoint({ validate, responses, handler })`. With native fetch types enabled, the module also types declared request headers and connects each declared status to its JSON body. For example, `error.value?.status === 409` narrows `error.value.data` in `useFetch`. The same contract validates incoming requests and generates OpenAPI. [Configuration and examples](/docs/client#nuxt-fetch-types).
 
+## Hono RPC
+
+Hono RPC infers client types from handler responses. Applications can check access in route middleware or in the handler after loading a resource. [Hono RPC](https://hono.dev/docs/guides/rpc) · [Hono middleware](https://hono.dev/docs/guides/middleware).
+
+With Nuxt Endpoints, an explicit policy also constrains the handler's return type. A successful response requires an approval issued during the current request. [Authorization](/docs/authorization).
+
 ## tRPC
 
 tRPC provides excellent end-to-end typing, but it replaces REST routing with its own RPC protocol:

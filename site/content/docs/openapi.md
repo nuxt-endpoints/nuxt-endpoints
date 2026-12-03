@@ -26,7 +26,7 @@ export default defineNuxtConfig({
 })
 ```
 
-Everything else about the document belongs to the application rather than to any endpoint — where the API is deployed, how it is authenticated, how operations are grouped. None of that can come from `nuxt.config.ts`, because module options reach the server as JSON and an extension callback is a function. It is declared in [`server/endpoints/runtime.ts`](/docs/endpoints#hooks), alongside the other application-wide endpoint settings:
+Application-wide metadata such as server URLs, shared security schemes, and tags belongs in [`server/endpoints/runtime.ts`](/docs/endpoints#hooks), alongside the other application-wide endpoint settings:
 
 ```ts
 // server/endpoints/runtime.ts
@@ -55,7 +55,7 @@ Both are optional. With neither, the document is exactly what the route contract
 
 ## Generated from route contracts
 
-Request schemas, response schemas, summaries, and route paths are collected from discovered endpoint definitions. A stable OpenAPI `operationId` is derived from the route method and path. OpenAPI-only details are layered on top through `document` and `extend` above.
+Request schemas, response schemas, summaries, and route paths are collected from discovered endpoint definitions. [Authorization policies](/docs/authorization#openapi) can document operation security requirements and public denial conditions. A stable OpenAPI `operationId` is derived from the route method and path. OpenAPI-only details are layered on top through `document` and `extend` above.
 
 Application-wide and path-scoped responses declared in [`server/routes.config.ts`](/docs/responses#application-and-middleware-responses) are merged into the same operations. This keeps middleware and infrastructure outcomes aligned with the status unions exposed by `$endpoint`.
 
@@ -78,9 +78,10 @@ Some responses the runtime produces itself, without the handler being involved, 
 - `400` once the endpoint validates any request part;
 - `415` when the request body is a [media-type map](/docs/endpoints#request-media-types);
 - `406` when the endpoint [negotiates a media response](/docs/endpoints#media-responses);
+- `403` for routes with an [authorization policy](/docs/authorization);
 - `400`, `409`, and `422` for an [idempotent](/docs/idempotency) endpoint.
 
-Each is derived from the contract alone, so the document lists exactly what that endpoint's configuration makes reachable. Declaring one of those statuses yourself does not hide the generated shape — the two are merged as a `oneOf`, so the document keeps describing both.
+Each is derived from the contract alone, so the document lists exactly what that endpoint's configuration makes reachable. Declaring one of those statuses yourself does not hide the generated shape — the document combines the schemas with `oneOf` for validation and idempotency failures and `anyOf` for authorization denials that can overlap with a declared 403 schema.
 
 The schemas describe the default bodies. An endpoint or application that replaces them through [`onValidationError`](/docs/endpoints#hooks) is describing its own shapes, and should declare those statuses in the contract.
 

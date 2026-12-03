@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.0 - 2026-12-03
+
+- Declare automatic and resource-level authorization policies on endpoints. Explicit policies require a request-bound approval for successful responses. Includes declaration enforcement, scoped replay authorization, and OpenAPI security requirements.
+
 ## 0.14.2 - 2026-12-02
 
 - Lower the minimum supported Nuxt version to 4.4.2. Native fetch typing

@@ -98,8 +98,17 @@ export function canonicalizeIdempotencyValue(value: unknown): string {
   }
 }
 
-export async function createIdempotencyFingerprint(value: unknown): Promise<string> {
-  return createSha256Digest(canonicalizeIdempotencyValue(value))
+export async function createIdempotencyFingerprint(
+  value: unknown,
+  authorizationPolicyIds?: readonly (string | null)[],
+): Promise<string> {
+  const projection = canonicalizeIdempotencyValue(value)
+  // Keep existing storage claims in place when a route starts using authorization.
+  // A pre-contract response conflicts with the new fingerprint until its record expires.
+  const input = authorizationPolicyIds
+    ? `nuxt-endpoints:authorization:v1:${canonicalizeIdempotencyValue(authorizationPolicyIds)}\0${projection}`
+    : projection
+  return createSha256Digest(input)
 }
 
 export async function createIdempotencyStorageKey(input: {

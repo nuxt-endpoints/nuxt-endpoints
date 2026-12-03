@@ -14,6 +14,9 @@ Nuxt Endpoints also declares response schemas by HTTP status. With
 [native fetch types](/docs/client#nuxt-fetch-types) enabled, those declarations
 give Nuxt's `$fetch` and `useFetch` status-aware response types.
 
+[Authorization policies](/docs/authorization) can run before a handler or
+require approval for a resource-specific operation inside the handler.
+
 ```ts
 // server/api/users/[id].get.ts
 import { z } from 'zod'
@@ -165,7 +168,7 @@ export default defineEndpoint({
 })
 ```
 
-Returning a plain body is the status-200 shorthand. Use `respond` whenever
+Returning a plain body is the status-200 shorthand on routes without an explicit authorization policy. With an explicit policy, return `respond(200, body, { approval })`. Use `respond` whenever
 the status matters. TypeScript rejects a status or body not declared by the
 response contract.
 

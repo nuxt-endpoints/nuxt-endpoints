@@ -42,6 +42,7 @@ export type OpenApiDocumentOptions = {
   version?: string
   document?: OpenApiDocumentPatch
   extend?: (document: OpenApiDocument) => void
+  authorizationExtension?: boolean
 }
 
 type OpenApiServer = {
@@ -139,6 +140,7 @@ export function createOpenApiDocument(
   const paths: OpenApiDocument['paths'] = {}
   const schemaContext = createJsonSchemaContext()
   const operations = new Set<string>()
+  let securitySchemes: OpenApiComponents['securitySchemes']
 
   for (const endpoint of endpoints) {
     const operationId = fallbackOperationId(endpoint)
@@ -147,16 +149,54 @@ export function createOpenApiDocument(
     }
     operations.add(operationId)
 
+    const authorization = endpoint.definition.authorization
+    const policies =
+      authorization && authorization !== 'public'
+        ? [authorization.automatic, authorization.explicit]
+        : []
+    const descriptions = unique(
+      policies.flatMap((policy) =>
+        policy?.openApi?.description ? [policy.openApi.description] : [],
+      ),
+    )
+    let security: OpenApiSecurityRequirement[] | undefined =
+      authorization === 'public' ? [] : undefined
+    for (const policy of policies) {
+      const http = policy?.openApi?.http
+      if (http?.security?.length) security = andSecurityRequirements(security, http.security)
+      if (http?.securitySchemes) securitySchemes = { ...securitySchemes, ...http.securitySchemes }
+    }
+
+    const responses = createResponses(
+      endpoint.definition,
+      schemaContext,
+      endpoint.serverResponseMaps,
+    )
+    if (responses['403'] && descriptions.length) {
+      responses['403'].description = [responses['403'].description, ...descriptions].join('\n\n')
+    }
     const path = openApiPath(endpoint.path)
     paths[path] ||= {}
     paths[path][endpoint.method] = omitUndefined({
       operationId,
       summary: endpoint.definition.summary,
-      description: endpoint.definition.description,
+      description:
+        [endpoint.definition.description, ...descriptions].filter(Boolean).join('\n\n') ||
+        endpoint.definition.description,
+      security,
+      'x-ne-authorization':
+        options.authorizationExtension && authorization
+          ? authorization === 'public'
+            ? 'public'
+            : omitUndefined({
+                automatic: authorization.automatic?.id,
+                explicit: authorization.explicit?.id,
+              })
+          : undefined,
       tags: endpoint.definition.tags,
       parameters: createParameters(endpoint, schemaContext),
       requestBody: createRequestBody(endpoint.definition, schemaContext),
-      responses: createResponses(endpoint.definition, schemaContext, endpoint.serverResponseMaps),
+      responses,
     })
   }
 
@@ -167,7 +207,9 @@ export function createOpenApiDocument(
         title: options.title || 'Nuxt Endpoints API',
         version: options.version || '0.1.0',
       },
-      components: getJsonSchemaComponents(schemaContext),
+      components: securitySchemes
+        ? { ...getJsonSchemaComponents(schemaContext), securitySchemes }
+        : getJsonSchemaComponents(schemaContext),
       paths,
     }),
     options.document,
@@ -176,6 +218,26 @@ export function createOpenApiDocument(
   options.extend?.(document)
 
   return document
+}
+
+function andSecurityRequirements(
+  first: OpenApiSecurityRequirement[] | undefined,
+  second: readonly Readonly<Record<string, readonly string[]>>[],
+): OpenApiSecurityRequirement[] {
+  return (first ?? [{}]).flatMap((left) =>
+    second.map((right) => {
+      const names = unique([...Object.keys(left), ...Object.keys(right)])
+      return Object.fromEntries(
+        names.map((name) => [
+          name,
+          unique([
+            ...(Object.hasOwn(left, name) ? left[name]! : []),
+            ...(Object.hasOwn(right, name) ? right[name]! : []),
+          ]),
+        ]),
+      )
+    }),
+  )
 }
 
 function openApiPath(path: string): string {
@@ -350,14 +412,19 @@ function createResponses(
   // detect. Every generated status is merged in, never overwritten: an author
   // who also declared that status keeps their schema alongside this one.
   for (const { status, description, mediaType, schema } of frameworkResponses(definition)) {
-    mergeOpenApiResponse(generated, status, {
-      description,
-      content: {
-        [mediaType]: {
-          schema,
+    mergeOpenApiResponse(
+      generated,
+      status,
+      {
+        description,
+        content: {
+          [mediaType]: {
+            schema,
+          },
         },
       },
-    })
+      status === 403 ? 'anyOf' : 'oneOf',
+    )
   }
 
   return generated
@@ -383,6 +450,7 @@ function mergeOpenApiResponse(
   responses: OpenApiOperation['responses'],
   status: string | number,
   incoming: OpenApiResponse,
+  schemaCombination: 'anyOf' | 'oneOf' = 'oneOf',
 ): void {
   const existing = responses[status]
   if (!existing) {
@@ -396,7 +464,7 @@ function mergeOpenApiResponse(
     content[mediaType] = existingMedia
       ? {
           ...existingMedia,
-          schema: { oneOf: [existingMedia.schema, incomingMedia.schema] },
+          schema: { [schemaCombination]: [existingMedia.schema, incomingMedia.schema] },
         }
       : incomingMedia
   }
@@ -470,6 +538,22 @@ function frameworkResponses(definition: EndpointDefinition): readonly FrameworkR
       description: 'No declared media type is acceptable to the request',
       mediaType: 'application/json',
       schema: requestFailureSchema(406, 'Not Acceptable'),
+    })
+  }
+
+  if (definition.authorization && definition.authorization !== 'public') {
+    responses.push({
+      status: 403,
+      description: 'Forbidden by the endpoint authorization policy',
+      mediaType: 'application/json',
+      schema: {
+        type: 'object',
+        required: ['statusCode'],
+        properties: {
+          statusCode: { type: 'integer', enum: [403] },
+          statusMessage: { type: 'string' },
+        },
+      },
     })
   }
 

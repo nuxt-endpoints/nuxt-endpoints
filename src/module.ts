@@ -32,6 +32,11 @@ import { collectNitroRouteHandlers } from './nitro-route-handlers'
 import type { NitroRouteHandlerDescriptor, NitroRouteHandlerSource } from './nitro-route-handlers'
 import { idempotencyMetadataWithoutRuntimeMessage } from './runtime/endpoint'
 import { defineEndpoint } from './runtime/route-handler'
+import {
+  defineAutomaticPolicy,
+  defineExplicitPolicy,
+  validateEndpointAuthorization,
+} from './runtime/authorization'
 import { idempotencyRuntimeOptionKeys } from './runtime/idempotency'
 import { isMediaResponseContract } from './runtime/response'
 import { findFormBodyMember } from './runtime/body-media-type'
@@ -54,6 +59,11 @@ export type EndpointsModuleOptions = {
   client?: EndpointsClientModuleOptions
   runtime?: EndpointsRuntimeModuleOptions
   serverRouteConfig?: EndpointsServerRouteConfigModuleOptions
+  authorization?: EndpointsAuthorizationModuleOptions
+}
+
+export type EndpointsAuthorizationModuleOptions = {
+  requireDeclaration?: boolean
 }
 
 export type EndpointsRuntimeModuleOptions = {
@@ -77,13 +87,18 @@ const idempotencyPolicyExtensions = ['.ts', '.mts', '.js', '.mjs']
 // Helpers that discovery-evaluated route modules may use through Nuxt
 // auto-imports. Each needs a matching global shim while jiti evaluates those
 // modules, where Nuxt auto-imports do not exist.
-const discoveryEvaluatedServerHelpers = [{ name: 'defineEndpoint', value: defineEndpoint }] as const
+const discoveryEvaluatedServerHelpers = [
+  { name: 'defineEndpoint', value: defineEndpoint },
+  { name: 'defineAutomaticPolicy', value: defineAutomaticPolicy },
+  { name: 'defineExplicitPolicy', value: defineExplicitPolicy },
+] as const
 
 export type EndpointsOpenApiModuleOptions = {
   enabled?: boolean
   path?: string
   title?: string
   version?: string
+  authorizationExtension?: boolean
 }
 
 export type EndpointsClientModuleOptions = {
@@ -99,6 +114,7 @@ type ResolvedEndpointsModuleOptions = {
     path: string
     title: string
     version: string
+    authorizationExtension?: boolean
   }
   client: {
     raw: boolean
@@ -110,7 +126,15 @@ type ResolvedEndpointsModuleOptions = {
 // surfaces here as a compile error instead of silently going unread.
 type EndpointCarrierDefinition = Pick<
   EndpointDefinition,
-  'name' | 'idempotency' | 'headers' | 'body' | 'query' | 'responses' | 'form' | 'pagination'
+  | 'name'
+  | 'idempotency'
+  | 'headers'
+  | 'body'
+  | 'query'
+  | 'responses'
+  | 'form'
+  | 'pagination'
+  | 'authorization'
 >
 
 // `__idempotency_runtime_marker__` stays optional here: hand-written endpoint exports
@@ -135,6 +159,7 @@ type EndpointRouteModule = {
 // Detection result for one declared method (a single-method route, or one
 // member of a multi-method `defineEndpoint()` definition).
 type EndpointMethodDetection = {
+  authorizationDeclared?: true
   name?: string
   idempotency?: EndpointIdempotencyMetadata
   /** Runtime options (storage/scope/authorization) the endpoint itself did not provide. */
@@ -195,6 +220,18 @@ const nuxtEndpointsModule: NuxtEndpointsModule = defineNuxtModule<EndpointsModul
     const runtimeFile = resolve(nuxt.options.buildDir, `${moduleName}.ts`)
     const resolvedOptions = resolveModuleOptions(options, nuxt.options.dev)
     const logger = useLogger('nuxt-endpoints')
+    const requireAuthorizationDeclaration = options.authorization?.requireDeclaration === true
+    if (requireAuthorizationDeclaration) {
+      const routeHandler = JSON.stringify(toImportPath(resolve('./runtime/route-handler')))
+      addTypeTemplate(
+        {
+          filename: 'types/endpoints-authorization.d.ts',
+          getContents: () =>
+            `import ${routeHandler}\ndeclare module ${routeHandler} {\n  interface EndpointAuthorizationConfig { requireDeclaration: true }\n}\n`,
+        },
+        { nitro: true, nuxt: true },
+      )
+    }
     // Nuxt resolves this for the app, including workspace and layer configuration.
     const nitro3 = '_nitroMajor' in nuxt.options && nuxt.options._nitroMajor === 3
     const [major, minor] = getNuxtVersion(nuxt).split('.').map(Number)
@@ -399,7 +436,12 @@ const nuxtEndpointsModule: NuxtEndpointsModule = defineNuxtModule<EndpointsModul
           serverRouteConfigPathResolved = true
         }
         const serverHandlers = collectNitroRouteHandlers(nitro)
-        const handlers = await composeHandlers(serverHandlers, loaders, runtimePath !== undefined)
+        const handlers = await composeHandlers(
+          serverHandlers,
+          loaders,
+          runtimePath !== undefined,
+          requireAuthorizationDeclaration,
+        )
         if (nativeFetch) {
           const nextProjections = new Map<string, { method: string; file: string }[]>()
           for (const { route, handler, method, methodGroup } of handlers) {
@@ -503,6 +545,7 @@ async function composeHandlers(
   handlers: NitroRouteHandlerDescriptor[],
   loaders: ContractModuleLoaders,
   policyFileExists: boolean,
+  requireAuthorizationDeclaration: boolean,
 ): Promise<EndpointRouteHandler[]> {
   const endpointHandlers: EndpointRouteHandler[] = []
   const endpointNames = new Map<string, string>()
@@ -525,6 +568,12 @@ async function composeHandlers(
     if (unsupportedSyntax) {
       throw new Error(
         `[nuxt-endpoints] Route ${handler.handler} (${route}) declares an endpoint on a ${unsupportedSyntax} route. The generated client and OpenAPI document cannot represent it correctly yet; keep this route as a plain defineEventHandler.`,
+      )
+    }
+
+    if (requireAuthorizationDeclaration && !detection.authorizationDeclared) {
+      throw new Error(
+        `[nuxt-endpoints] ${method.toUpperCase()} ${route} (${handler.handler}) requires an authorization declaration. Specify a policy or authorization: 'public'.`,
       )
     }
 
@@ -727,6 +776,7 @@ export function getEndpointFromCarrier(
     )
   }
 
+  validateEndpointAuthorization(definition.authorization)
   const mediaResponse = hasMediaResponse(definition)
   const idempotency = parseEndpointIdempotencyMetadata(definition.idempotency)
   const form = resolveFormMetadata(definition)
@@ -746,6 +796,7 @@ export function getEndpointFromCarrier(
   }
   return {
     ...(definition.name !== undefined ? { name: definition.name } : {}),
+    ...(definition.authorization !== undefined ? { authorizationDeclared: true as const } : {}),
     ...(mediaResponse ? { mediaResponse: true as const } : {}),
     ...(idempotency ? { idempotency } : {}),
     ...(form ? { form } : {}),

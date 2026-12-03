@@ -1,0 +1,489 @@
+import { createApp, createError, eventHandler, toWebHandler } from 'h3'
+import type { EventHandler } from 'h3'
+import { describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
+import {
+  createMemoryIdempotencyStorage,
+  createOpenApiDocument,
+  createResponse,
+  createTestApproval,
+  defineAutomaticPolicy,
+  defineEndpoint,
+  defineExplicitPolicy,
+} from '../src/runtime'
+import type { Approval, ExplicitAuthorizationRequest, EndpointDefinition } from '../src/runtime'
+import type { EndpointEventHandler } from '../src/runtime/endpoint'
+import type { EndpointRuntime } from '../src/runtime/endpoint-runtime'
+
+type RuntimeHandler = EndpointEventHandler<EndpointDefinition>
+
+function serve(handler: EventHandler) {
+  const app = createApp()
+  app.use(
+    eventHandler((event) => {
+      const token = event.node.req.headers.authorization
+      event.context.subject =
+        token === 'test-alice' ? 'alice' : token === 'test-bob' ? 'bob' : undefined
+    }),
+  )
+  app.use('/allocation', handler)
+  const fetch = toWebHandler(app)
+  return (init?: RequestInit) => fetch(new Request('http://test/allocation', init))
+}
+
+const allocation = z.object({ owner: z.string(), hours: z.number() })
+type Allocation = z.infer<typeof allocation>
+
+const allocationPolicy = defineExplicitPolicy({
+  id: 'allocation:update',
+  evaluate({ event }, draft: Allocation) {
+    return event.context.subject === draft.owner ? { allow: true, value: draft } : { allow: false }
+  },
+})
+
+function saveAllocation(approval: Approval<'allocation:update', Allocation>) {
+  return approval.payload
+}
+
+describe('endpoint authorization', () => {
+  it('treats approval in an error body as application data', async () => {
+    const fetch = serve(
+      defineEndpoint({
+        authorization: { explicit: allocationPolicy },
+        responses: { 404: z.object({ approval: z.string() }) },
+        handler: ({ respond }) => respond(404, { approval: 'pending' }),
+      }),
+    )
+    const response = await fetch()
+    expect(response.status).toBe(404)
+    await expect(response.json()).resolves.toEqual({ approval: 'pending' })
+  })
+
+  it('waives approval only for the annotated redirect status', async () => {
+    const route = defineEndpoint({
+      authorization: { explicit: allocationPolicy },
+      responses: { 200: z.null(), 302: z.null(), 303: { body: z.null(), approval: 'optional' } },
+      handler({ respond, node }) {
+        const target = node.req.headers['x-test-mode']
+        if (target === '302') return createResponse(302, null) as never
+        if (target === '200') return createResponse(200, null) as never
+        return respond(303, null, {
+          headers: { location: '/' + encodeURIComponent(String(target)) },
+        })
+      },
+    })
+    const fetch = serve(route)
+    for (const target of ['login', 'projects']) {
+      const response = await fetch({ headers: { 'x-test-mode': target } })
+      expect(response.status).toBe(303)
+      expect(response.headers.get('location')).toBe('/' + target)
+    }
+    for (const target of ['200', '302']) {
+      expect((await fetch({ headers: { 'x-test-mode': target } })).status).toBe(500)
+    }
+  })
+
+  it('rejects misplaced approval declarations during route construction', () => {
+    const optional = { body: z.null(), approval: 'optional' }
+    for (const [authorization, status] of [
+      ['public', 303],
+      [{ explicit: allocationPolicy }, 200],
+      [{ explicit: allocationPolicy }, 304],
+    ] as const) {
+      expect(() =>
+        defineEndpoint({
+          authorization,
+          responses: { [status]: optional },
+          handler: () => null,
+        } as never),
+      ).toThrow(/approval can only/)
+    }
+  })
+
+  it('checks automatic authorization, then evaluates explicit authorization once inside the transaction', async () => {
+    const steps: string[] = []
+    const automatic = defineAutomaticPolicy({
+      id: 'allocation:write',
+      evaluate({ event }) {
+        steps.push('automatic')
+        return event.context.subject === 'alice'
+          ? { allow: true, value: { owner: 'alice' } }
+          : { allow: false }
+      },
+    })
+    const explicit = defineExplicitPolicy({
+      id: 'allocation:update',
+      evaluate(
+        { authorizationContext }: ExplicitAuthorizationRequest<{ owner: string }>,
+        { current, hours }: { current: Allocation; hours: number },
+      ) {
+        steps.push('explicit')
+        return current.owner === authorizationContext.owner
+          ? { allow: true, value: { owner: current.owner, hours } }
+          : { allow: false }
+      },
+    })
+    const fetch = serve(
+      defineEndpoint({
+        authorization: { automatic, explicit },
+        validate: { body: z.object({ hours: z.number(), owner: z.string() }) },
+        responses: { 200: allocation },
+        async handler({ validated, authorize, respond }) {
+          steps.push('prepare')
+          async function transaction<T>(action: () => Promise<T>): Promise<T> {
+            steps.push('begin')
+            try {
+              return await action()
+            } finally {
+              steps.push('end')
+            }
+          }
+          return transaction(async () => {
+            const current = { owner: validated.body.owner, hours: 1 }
+            steps.push('lock')
+            const approval = await authorize({ current, hours: validated.body.hours })
+            const saved = saveAllocation(approval)
+            steps.push('save')
+            return respond(200, saved, { approval })
+          })
+        },
+      }),
+    )
+
+    const request = (token: string, owner: string) =>
+      fetch({
+        method: 'POST',
+        headers: { authorization: token, 'content-type': 'application/json' },
+        body: JSON.stringify({ owner, hours: 4 }),
+      })
+
+    expect((await request('test-bob', 'alice')).status).toBe(403)
+    expect(steps.splice(0)).toEqual(['automatic'])
+    expect((await request('test-alice', 'bob')).status).toBe(403)
+    expect(steps.splice(0)).toEqual(['automatic', 'prepare', 'begin', 'lock', 'explicit', 'end'])
+    const response = await request('test-alice', 'alice')
+    expect(response.status).toBe(200)
+    await expect(response.json()).resolves.toEqual({ owner: 'alice', hours: 4 })
+    expect(steps).toEqual(['automatic', 'prepare', 'begin', 'lock', 'explicit', 'save', 'end'])
+  })
+
+  it('rejects approvals and responses from earlier requests, lookalikes and test approvals', async () => {
+    const draft = { owner: 'alice', hours: 5 }
+    const detached = createTestApproval(allocationPolicy, draft)
+    expect(saveAllocation(detached)).toEqual(draft)
+
+    let previous: typeof detached
+    let previousResponse: unknown
+    const fetch = serve(
+      defineEndpoint({
+        authorization: { explicit: allocationPolicy },
+        responses: { 200: allocation },
+        async handler({ authorize, respond, node }) {
+          const mode = node.req.headers['x-test-mode']
+          if (mode === 'old-response') return previousResponse as never
+          if (mode === 'old') return respond(200, draft, { approval: previous })
+          if (mode === 'detached') return respond(200, draft, { approval: detached })
+          if (mode === 'forged')
+            return respond(200, draft, { approval: { payload: draft } as typeof detached })
+          const approval = await authorize(draft)
+          previous = approval
+          const response = respond(200, draft, { approval })
+          previousResponse = response
+          return response
+        },
+      }),
+    )
+    expect((await fetch({ headers: { authorization: 'test-alice' } })).status).toBe(200)
+    // Replay each attempt through the same handler instance and a new H3 event.
+    for (const mode of ['old', 'old-response', 'detached', 'forged']) {
+      expect(
+        (await fetch({ headers: { authorization: 'test-alice', 'x-test-mode': mode } })).status,
+      ).toBe(500)
+    }
+  })
+
+  it('rejects unapproved values at runtime and allows declared errors', async () => {
+    const fetch = serve(
+      defineEndpoint({
+        authorization: { explicit: allocationPolicy },
+        responses: { 200: allocation, 404: z.object({ message: z.string() }) },
+        handler(event) {
+          const mode = event.node.req.headers['x-test-mode']
+          if (mode === 'thrown-success')
+            throw createError({ statusCode: 200, data: { leaked: true } })
+          if (mode === 'invalid-status') return event.respond(600 as never, {} as never)
+          if (mode === 'raw') return new Response('raw success') as never
+          if (mode === 'raw-error-body')
+            return createResponse(404, new Response('raw success')) as never
+          if (mode === 'unwrapped') return { owner: 'alice', hours: 1 } as never
+          if (mode === 'status') return createResponse(200, { owner: 'alice', hours: 1 }) as never
+          if (mode === 'missing') return event.respond(404, { message: 'Missing' })
+          return undefined as never
+        },
+      }),
+    )
+    for (const mode of [
+      'raw',
+      'raw-error-body',
+      'invalid-status',
+      'unwrapped',
+      'status',
+      'empty',
+      'thrown-success',
+    ]) {
+      const response = await fetch({ headers: { 'x-test-mode': mode } })
+      expect(response.status).toBe(500)
+      if (mode === 'invalid-status' || mode === 'raw-error-body') {
+        const message = mode === 'invalid-status' ? /status must be an integer/ : /response bodies/
+        await expect(response.json()).resolves.toMatchObject({
+          data: { message: expect.stringMatching(message) },
+        })
+      }
+    }
+    const missing = await fetch({ headers: { 'x-test-mode': 'missing' } })
+    expect(missing.status).toBe(404)
+    await expect(missing.json()).resolves.toEqual({ message: 'Missing' })
+  })
+
+  it('does not let a runtime wrapper return an unapproved success', async () => {
+    const route = defineEndpoint({
+      authorization: { explicit: allocationPolicy },
+      handler: () => createResponse(404, { message: 'Missing' }),
+    })
+    const runtime = route as unknown as RuntimeHandler
+    runtime.__set_endpoint_runtime__({
+      wrapHandler: async () => ({ status: 200, body: { leaked: true }, explicitStatus: true }),
+    })
+    expect((await serve(route)()).status).toBe(500)
+  })
+
+  it('keeps earlier idempotency claims from replaying or rerunning after authorization is added', async () => {
+    const storage = createMemoryIdempotencyStorage()
+    const runtime: EndpointRuntime = {
+      idempotency: {
+        authorization: 'middleware',
+        scope: ({ event }) => event.context.subject,
+        storage: () => storage,
+      },
+    }
+    const validate = { body: z.object({ hours: z.number() }) }
+    const legacy = defineEndpoint({ idempotency: true, validate, handler: () => ({ saved: true }) })
+    const automatic = defineAutomaticPolicy({
+      id: 'allocation:write',
+      evaluate: ({ event }) =>
+        event.context.subject ? { allow: true, value: undefined } : { allow: false },
+    })
+    const handler = vi.fn(() => ({ saved: true }))
+    const protectedRoute = defineEndpoint({
+      idempotency: true,
+      validate,
+      authorization: { automatic },
+      handler,
+    })
+    for (const route of [legacy, protectedRoute]) {
+      const endpoint = route as unknown as RuntimeHandler
+      endpoint.__set_endpoint_route__({ method: 'post', routeTemplate: '/allocation' })
+      endpoint.__set_endpoint_runtime__(runtime)
+    }
+
+    const init = {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'idempotency-key': 'update',
+        authorization: 'test-alice',
+      },
+      body: JSON.stringify({ hours: 8 }),
+    }
+    expect((await serve(legacy)(init)).status).toBe(200)
+    const conflict = await serve(protectedRoute)(init)
+    expect(conflict.status).toBe(422)
+    expect(handler).not.toHaveBeenCalled()
+  })
+
+  it('checks the current caller before replay and isolates idempotency keys by subject', async () => {
+    const allowed = new Set(['alice', 'bob'])
+    const storage = createMemoryIdempotencyStorage()
+    const claim = vi.spyOn(storage, 'claim')
+    const automatic = defineAutomaticPolicy({
+      id: 'allocation:write',
+      evaluate({ event }) {
+        const owner = event.context.subject
+        return typeof owner === 'string' && allowed.has(owner)
+          ? { allow: true, value: { owner } }
+          : { allow: false }
+      },
+    })
+    const evaluate = vi.fn((draft: Allocation) => ({ allow: true as const, value: draft }))
+    const explicit = defineExplicitPolicy({
+      id: 'allocation:update',
+      evaluate: (_, draft: Allocation) => evaluate(draft),
+    })
+    const route = defineEndpoint({
+      authorization: { automatic, explicit },
+      idempotency: true,
+      validate: { body: z.object({ hours: z.number() }) },
+      responses: { 200: allocation },
+      async handler({ authorizationContext, validated, authorize, respond }) {
+        const approval = await authorize({ ...validated.body, owner: authorizationContext.owner })
+        return respond(200, saveAllocation(approval), { approval })
+      },
+    })
+    const handler = route as unknown as RuntimeHandler
+    handler.__set_endpoint_route__({ method: 'post', routeTemplate: '/allocation' })
+    const runtime: EndpointRuntime = {
+      idempotency: {
+        authorization: 'middleware',
+        scope: ({ event }) => event.context.subject,
+        storage: () => storage,
+      },
+    }
+    handler.__set_endpoint_runtime__(runtime)
+    const fetch = serve(route)
+    const request = (subject: string) =>
+      fetch({
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'idempotency-key': 'update',
+          authorization: 'test-' + subject,
+        },
+        body: JSON.stringify({ hours: 8 }),
+      })
+    const alice = await request('alice')
+    expect(alice.status).toBe(200)
+    await expect(alice.json()).resolves.toEqual({ owner: 'alice', hours: 8 })
+    expect((await request('alice')).status).toBe(403)
+    expect(evaluate).toHaveBeenCalledTimes(1)
+    expect(claim).toHaveBeenCalledTimes(2)
+
+    const reauthorize = vi.fn(() => false)
+    handler.__set_endpoint_runtime__(runtime, { idempotency: { replayAuthorization: reauthorize } })
+    expect((await request('alice')).status).toBe(403)
+    expect(reauthorize).toHaveBeenCalledOnce()
+    expect(evaluate).toHaveBeenCalledTimes(1)
+
+    reauthorize.mockReturnValue(true)
+    const replay = await request('alice')
+    expect(replay.status).toBe(200)
+    await expect(replay.json()).resolves.toEqual({ owner: 'alice', hours: 8 })
+    expect(evaluate).toHaveBeenCalledTimes(1)
+
+    allowed.delete('alice')
+    claim.mockClear()
+    reauthorize.mockClear()
+    expect((await request('alice')).status).toBe(403)
+    expect(claim).not.toHaveBeenCalled()
+    expect(reauthorize).not.toHaveBeenCalled()
+
+    handler.__set_endpoint_runtime__(runtime, { idempotency: { replayAuthorization: 'allow' } })
+    const bob = await request('bob')
+    expect(bob.status).toBe(200)
+    await expect(bob.json()).resolves.toEqual({ owner: 'bob', hours: 8 })
+    expect(evaluate).toHaveBeenCalledTimes(2)
+    const bobReplay = await request('bob')
+    expect(bobReplay.status).toBe(200)
+    await expect(bobReplay.json()).resolves.toEqual({ owner: 'bob', hours: 8 })
+    expect(evaluate).toHaveBeenCalledTimes(2)
+
+    claim.mockClear()
+    handler.__set_endpoint_runtime__({
+      idempotency: { ...runtime.idempotency!, scope: 'global' },
+    })
+    expect((await request('bob')).status).toBe(500)
+    expect(claim).not.toHaveBeenCalled()
+  })
+})
+
+describe('authorization OpenAPI output', () => {
+  it('preserves AND, OR, error schemas and public overrides', () => {
+    const automatic = defineAutomaticPolicy({
+      id: 'allocation:write',
+      openApi: {
+        http: {
+          securitySchemes: {
+            oauth: {
+              type: 'oauth2',
+              flows: { clientCredentials: { tokenUrl: '/token', scopes: {} } },
+            },
+            key: { type: 'apiKey', in: 'header', name: 'X-Key' },
+          },
+          security: [{ oauth: ['write'] }, { key: [] }],
+        },
+      },
+      evaluate: () => ({ allow: true, value: undefined }),
+    })
+    const explicit = defineExplicitPolicy({
+      id: 'allocation:update',
+      openApi: {
+        description: 'Open allocations only.',
+        http: { security: [{ oauth: ['allocation'], tenant: [] }, { admin: [] }] },
+      },
+      evaluate: () => ({ allow: true, value: { privateInternalEvidence: true } }),
+    })
+    const routes = [
+      {
+        path: '/allocation',
+        method: 'post',
+        definition: {
+          description: 'Update an allocation.',
+          authorization: { automatic, explicit },
+          responses: {
+            200: allocation,
+            403: {
+              description: 'Custom forbidden response.',
+              body: z.object({ message: z.string() }),
+            },
+          },
+        },
+      },
+      { path: '/status', method: 'get', definition: { authorization: 'public' as const } },
+    ]
+    const document = createOpenApiDocument(routes, {
+      authorizationExtension: true,
+      document: {
+        security: [{ key: [] }],
+        components: {
+          securitySchemes: {
+            tenant: { type: 'apiKey', in: 'header', name: 'X-Tenant' },
+            admin: { type: 'http', scheme: 'bearer' },
+          },
+        },
+      },
+    })
+    const operation = document.paths['/allocation']!.post!
+    expect(operation.security).toEqual([
+      { oauth: ['write', 'allocation'], tenant: [] },
+      { oauth: ['write'], admin: [] },
+      { key: [], oauth: ['allocation'], tenant: [] },
+      { key: [], admin: [] },
+    ])
+    expect(Object.keys(document.components!.securitySchemes!).sort()).toEqual([
+      'admin',
+      'key',
+      'oauth',
+      'tenant',
+    ])
+    expect(operation.description).toBe('Update an allocation.\n\nOpen allocations only.')
+    const denial = operation.responses['403']!
+    expect(denial.description).toBe('Custom forbidden response.\n\nOpen allocations only.')
+    expect(denial.content['application/json']!.schema).toMatchObject({
+      anyOf: [
+        expect.objectContaining({ properties: { message: { type: 'string' } } }),
+        expect.any(Object),
+      ],
+    })
+    expect(operation['x-ne-authorization']).toEqual({
+      automatic: 'allocation:write',
+      explicit: 'allocation:update',
+    })
+    expect(document.paths['/status']!.get).toMatchObject({
+      security: [],
+      'x-ne-authorization': 'public',
+    })
+    expect(JSON.stringify(document)).not.toMatch(/approval|privateInternalEvidence/)
+    expect(createOpenApiDocument(routes).paths['/allocation']!.post).not.toHaveProperty(
+      'x-ne-authorization',
+    )
+  })
+})

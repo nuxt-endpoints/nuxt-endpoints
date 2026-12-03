@@ -1,3 +1,12 @@
+import {
+  throwAuthorizationContractError,
+  assertSupportedResponseBody,
+  isErrorStatus,
+  prepareAuthorization,
+  optionalApprovalStatuses,
+  throwAuthorizationFailure,
+  validateEndpointAuthorization,
+} from './authorization'
 import type {
   CapturedEndpointHandler,
   DeepReadonly,
@@ -233,12 +242,14 @@ export class DefinedEndpoint<const DEFINITION extends EndpointDefinition> {
       idempotencyOptions !== undefined
         ? (idempotencyRuntimeMarker ?? createIdempotencyRuntimeMarker(() => false))
         : false
+    this.optionalApprovalStatuses = optionalApprovalStatuses(definition)
     this.offeredMediaTypes = offeredResponseMediaTypes(definition)
     // One representation is not a negotiation: the endpoint sends what it
     // declared regardless of `Accept`, so neither the 406 nor `Vary` applies.
     this.negotiates = this.offeredMediaTypes.length > 1
   }
 
+  private readonly optionalApprovalStatuses: readonly number[]
   private readonly offeredMediaTypes: readonly string[]
   private readonly negotiates: boolean
 
@@ -308,6 +319,9 @@ export class DefinedEndpoint<const DEFINITION extends EndpointDefinition> {
     let routeRuntime: EndpointRouteRuntime | undefined
     let responseValidation = this.options.validation?.response === true
     const idempotencyOptions = this.idempotencyOptions
+    const declaration = this.definition.authorization
+    const policies =
+      declaration && declaration !== 'public' ? Object.freeze({ ...declaration }) : undefined
 
     // `routeIdentity` and `idempotencyPolicy` are injected after `.handler()`
     // returns (via `__set_endpoint_route__`/`__set_endpoint_runtime__`), so
@@ -320,51 +334,104 @@ export class DefinedEndpoint<const DEFINITION extends EndpointDefinition> {
           getPolicy: () => idempotencyPolicy,
           getRouteOptions: () => routeRuntime?.idempotency,
           negotiatesResponseMediaType: this.negotiates,
+          authorization: policies,
         })
       : undefined
 
-    const eventHandler = defineRuntimeHandler(
-      async (event: RuntimeEvent): Promise<EndpointHandlerSuccessBody<DEFINITION, unknown>> => {
-        const contextResult = await buildContext(
-          this.definition,
-          event,
-          idempotencyOptions?.headerName,
-          this.offeredMediaTypes,
-          this.negotiates,
+    const handle = async (
+      event: RuntimeEvent,
+    ): Promise<EndpointHandlerSuccessBody<DEFINITION, unknown>> => {
+      const contextResult = await buildContext(
+        this.definition,
+        event,
+        idempotencyOptions?.headerName,
+        this.offeredMediaTypes,
+        this.negotiates,
+      )
+      if (!contextResult.success) {
+        const validationError = resolveValidationErrorResponse(
+          contextResult.failure,
+          routeRuntime?.onValidationError ?? this.options.onValidationError,
+          appValidationErrorHandler,
         )
-        if (!contextResult.success) {
-          return applyValidationErrorResponse(
-            event,
-            resolveValidationErrorResponse(
-              contextResult.failure,
-              routeRuntime?.onValidationError ?? this.options.onValidationError,
-              appValidationErrorHandler,
-            ),
-            this.negotiates,
-          ) as EndpointHandlerSuccessBody<DEFINITION, unknown>
+        if (policies) {
+          if (!isErrorStatus(validationError.status))
+            throwAuthorizationContractError('Validation errors must have a 4xx or 5xx status.')
+          assertSupportedResponseBody(validationError.body)
         }
+        return applyValidationErrorResponse(
+          event,
+          validationError,
+          this.negotiates,
+        ) as EndpointHandlerSuccessBody<DEFINITION, unknown>
+      }
 
-        const context = contextResult.context
-        // Outermost first: the application wrapper sees every request, then the
-        // legacy internal wrapper, with idempotency closest to the handler so a
-        // replay still unwinds through every outer layer.
-        const wrappers = [
-          appHandlerWrapper as EndpointHandlerWrapper<DEFINITION> | undefined,
-          this.options.wrapHandler,
-          idempotencyWrapper,
-        ].filter((wrapper): wrapper is EndpointHandlerWrapper<DEFINITION> => wrapper !== undefined)
+      const context = contextResult.context
+      const authorization = policies
+        ? await prepareAuthorization(
+            policies,
+            Object.freeze({ event, request: context.request }),
+            this.optionalApprovalStatuses,
+          )
+        : undefined
+      if (authorization) Object.assign(context, authorization.fields)
+      const assertHandlerResponse = authorization?.assertHandlerResponse
+      const downstreamResponses = assertHandlerResponse
+        ? new WeakSet<EndpointRuntimeResponse>()
+        : undefined
+      // Outermost first: the application wrapper sees every request, then the
+      // legacy internal wrapper, with idempotency closest to the handler so a
+      // replay still unwinds through every outer layer.
+      const wrappers = [
+        appHandlerWrapper as EndpointHandlerWrapper<DEFINITION> | undefined,
+        this.options.wrapHandler,
+        downstreamResponses
+          ? async (context: EndpointContext<DEFINITION>, next: EndpointHandlerNext) => {
+              const response = idempotencyWrapper
+                ? await idempotencyWrapper(context, next)
+                : await next()
+              downstreamResponses.add(Object.freeze(response))
+              return response
+            }
+          : idempotencyWrapper,
+      ].filter((wrapper): wrapper is EndpointHandlerWrapper<DEFINITION> => wrapper !== undefined)
 
-        const execute: EndpointHandlerNext = () =>
-          this.executeHandler(handler, context, responseValidation)
-        const response = await wrappers.reduceRight<EndpointHandlerNext>(
-          (next, wrapper) => () => wrapper(context, next),
-          execute,
-        )()
-        return applyEndpointResponse(event, response) as EndpointHandlerSuccessBody<
-          DEFINITION,
-          unknown
-        >
-      },
+      const execute: EndpointHandlerNext = () =>
+        this.executeHandler(handler, context, responseValidation, assertHandlerResponse)
+      let response = await wrappers.reduceRight<EndpointHandlerNext>(
+        (next, wrapper) => () => wrapper(context, next),
+        execute,
+      )()
+      if (downstreamResponses) {
+        const fromDownstream = downstreamResponses.has(response)
+        response = {
+          status: response.status,
+          body: response.body,
+          headers: response.headers,
+          explicitStatus: response.explicitStatus,
+        }
+        if (!fromDownstream && !(response.explicitStatus && isErrorStatus(response.status))) {
+          throwAuthorizationContractError(
+            'A wrapper must return the downstream response or an explicit 4xx or 5xx response.',
+          )
+        }
+        assertSupportedResponseBody(response.body)
+      }
+      return applyEndpointResponse(event, response) as EndpointHandlerSuccessBody<
+        DEFINITION,
+        unknown
+      >
+    }
+    const eventHandler = defineRuntimeHandler(
+      policies
+        ? async (event) => {
+            try {
+              return await handle(event)
+            } catch (error) {
+              return throwAuthorizationFailure(error)
+            }
+          }
+        : handle,
     )
 
     return Object.assign(eventHandler, {
@@ -404,22 +471,27 @@ export class DefinedEndpoint<const DEFINITION extends EndpointDefinition> {
     handler: (context: EndpointContext<DEFINITION>) => unknown,
     context: EndpointContext<DEFINITION>,
     responseValidation: boolean,
+    assertHandlerResponse?: (result: StatusResponse<number, unknown>, status: number) => void,
   ): Promise<EndpointRuntimeResponse> {
     const negotiated = context.responseMediaType as string | undefined
     const result = await handler(context)
 
     if (isStatusResponse(result)) {
-      await this.validateResponse(result.status, result.body, responseValidation)
-      const headers = this.withResponseHeaders(result.status, negotiated, result.headers)
-      await this.validateResponseHeaders(result.status, headers, result.body, responseValidation)
-      return {
-        status: result.status,
-        body: result.body,
-        headers,
-        explicitStatus: true,
+      const { status, body } = result
+      if (assertHandlerResponse) {
+        assertHandlerResponse(result, status)
+        assertSupportedResponseBody(body)
       }
+      await this.validateResponse(status, body, responseValidation)
+      const headers = this.withResponseHeaders(status, negotiated, result.headers)
+      await this.validateResponseHeaders(status, headers, body, responseValidation)
+      return { status, body, headers, explicitStatus: true }
     }
 
+    if (assertHandlerResponse)
+      throwAuthorizationContractError(
+        'An explicit policy requires the handler to return a responder result.',
+      )
     await this.validateResponse(200, result, responseValidation)
     const headers = this.withResponseHeaders(200, negotiated, undefined)
     await this.validateResponseHeaders(200, headers, result, responseValidation)
@@ -952,6 +1024,7 @@ export function defineEndpoint(
 // stays out of runtime/index.ts so it does not become application API.
 export function validateEndpointDefinition(contract: EndpointDefinition): void {
   validateEndpointName(contract.name)
+  validateEndpointAuthorization(contract.authorization)
   validateEndpointIdempotencyDefinition(contract.idempotency)
   validateEndpointBodyDefinition(contract.body)
   validateEndpointResponseDefinitions(contract)
