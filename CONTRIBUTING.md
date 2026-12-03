@@ -50,6 +50,46 @@ vp run fmt             # apply formatting
 - User documentation lives in `site/content/docs/` and the README. Maintainer
   architecture and migration notes live in `docs/`. Doc-only PRs are welcome.
 
+## Preparing releases
+
+Use Conventional Commit titles for squash merges that should appear in release
+notes. Use `fix:` for bug fixes, `feat:` for features, and `!` or a
+`BREAKING CHANGE:` footer for breaking changes.
+
+Release Please updates the version and changelog in a release PR. Merge it once
+CI and CodeRabbit pass. Release Please then publishes the GitHub Release, which
+starts the existing npm staging workflow. A package maintainer approves the
+staged version on npm with two-factor authentication.
+
+To enable Release Please, install a dedicated GitHub App on this repository
+with **Contents** and **Pull requests** read/write permissions. Store its
+private key in the `RELEASE_PLEASE_APP_PRIVATE_KEY` Actions secret and its
+client ID in the `RELEASE_PLEASE_APP_CLIENT_ID` Actions variable. Set the
+variable after the secret. The app's token lets its PRs and releases trigger
+the existing GitHub Actions workflows. The app uses the same branch rules
+as other contributors.
+
+Before enabling Release Please, set the repository Actions variable
+`NPM_TRUSTED_PUBLISHING_ENABLED` to `true` and configure npm trusted publishing
+for `release.yml` in the `npm` environment with permission to stage packages.
+
+If npm staging was skipped for a published GitHub Release, use this recovery
+process:
+
+1. Run `vp exec npm view nuxt-endpoints dist-tags --registry https://registry.npmjs.org`
+   to compare the release version with the current npm distribution tag.
+   The workflow uses `latest` for stable releases and `next` for prereleases.
+   Skip recovery if the tag already points to the target version or a newer one.
+2. Correct the configuration and select **Re-run all jobs** on the tag's
+   **Stage npm release** run. If the run is no longer eligible for a rerun,
+   use the next release to deliver the changes.
+3. Verify that **Stage package on npm** succeeds. Coordinate with the other
+   maintainers so one person handles approvals for the affected dist-tag.
+   Pause other approvals for that tag while this person checks the staged
+   version, rechecks the live tag, and approves the recovery on npm. If the
+   live tag already points to the same version or a newer one, skip approval.
+   Resume other approvals once the recovery decision is complete.
+
 ## Reporting bugs
 
 Please include:
