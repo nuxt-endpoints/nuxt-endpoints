@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { H3Event } from 'h3'
 import { z } from 'zod'
@@ -106,6 +107,31 @@ describe('media response contracts', () => {
       expect(response.headers.get('content-type')).toBe('text/plain')
       expect(response.headers.getSetCookie()).toEqual(['a=1', 'b=2'])
     }
+  })
+
+  it('disposes of Web and Node streams discarded by an explicit 204', async () => {
+    const endpoint = defineEndpointContract({
+      responses: { 204: { media: 'application/octet-stream' } },
+    })
+    const cancelNative = vi.fn(() => {
+      throw new Error('Cancellation failed')
+    })
+    const native = new Response(new ReadableStream({ cancel: cancelNative }))
+    const cancelRaw = vi.fn(() => new Promise<void>(() => {}))
+    const raw = new ReadableStream({ cancel: cancelRaw })
+    const node = Readable.from(['body'])
+
+    const respondWith = (body: typeof native | typeof raw | typeof node) =>
+      defineEndpointHandler(endpoint, ({ respond }) => respond(204, body))(createEvent())
+
+    const nativeResult = await respondWith(native)
+    expect(nativeResult).toBeInstanceOf(Response)
+    expect((nativeResult as Response).status).toBe(204)
+    await expect(respondWith(raw)).resolves.toBeNull()
+    await expect(respondWith(node)).resolves.toBeNull()
+    expect(cancelNative).toHaveBeenCalledOnce()
+    expect(cancelRaw).toHaveBeenCalledOnce()
+    expect(node.destroyed).toBe(true)
   })
 
   it('lets a handler-supplied content-type win over the declared one, case-insensitively', async () => {

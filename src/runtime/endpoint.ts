@@ -1670,13 +1670,27 @@ function applyEndpointResponse(event: RuntimeEvent, response: EndpointRuntimeRes
   if (response.headers) {
     setRuntimeResponseHeaders(event, { ...response.headers })
   }
-  if (!response.explicitStatus || response.status !== 204) return response.body
-  if (!(response.body instanceof Response)) return null
+  const { body } = response
+  if (!response.explicitStatus || response.status !== 204) return body
 
+  const stream = body instanceof Response ? body.body : body
+  if (stream instanceof ReadableStream) {
+    // A tee branch can wait for its sibling to finish before cancellation settles.
+    void stream.cancel().catch(() => {})
+  } else if (
+    stream &&
+    typeof stream === 'object' &&
+    'pipe' in stream &&
+    typeof stream.pipe === 'function' &&
+    'destroy' in stream &&
+    typeof stream.destroy === 'function'
+  ) {
+    stream.destroy()
+  }
+
+  if (!(body instanceof Response)) return null
   // Let H3 apply the native headers over the declared defaults, preserving cookies.
-  return response.body.status === 204
-    ? response.body
-    : new Response(null, { status: 204, headers: response.body.headers })
+  return body.status === 204 ? body : new Response(null, { status: 204, headers: body.headers })
 }
 
 // The media type this status promises, or `undefined` when it is plain
