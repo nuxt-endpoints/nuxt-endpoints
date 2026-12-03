@@ -67,8 +67,7 @@ describe('endpoint JSON wire response types', () => {
       expectTypeOf(response.body.tags).toEqualTypeOf<Record<string, never>>()
       expectTypeOf(response.body.readonlyDates).toEqualTypeOf<string[]>()
       expectTypeOf(response.body.custom).toEqualTypeOf<{ token: string }>()
-      // @ts-expect-error JSON serialization omits function-valued object properties.
-      expectTypeOf(response.body.nested.omitted).toBeNever()
+      expectTypeOf<Extract<'omitted', keyof typeof response.body.nested>>().toBeNever()
     }
 
     const state = useClient('/api/serialized', { method: 'get' })
