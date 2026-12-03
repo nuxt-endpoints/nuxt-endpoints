@@ -297,16 +297,11 @@ export function optionalApprovalStatuses(definition: EndpointDefinition): number
   return optional
 }
 
-export function validateEndpointAuthorization(
+export function normalizeEndpointAuthorization(
   authorization: EndpointAuthorization | undefined,
-): void {
-  if (authorization === undefined || authorization === 'public') return
-  if (
-    !authorization ||
-    typeof authorization !== 'object' ||
-    Array.isArray(authorization) ||
-    (!authorization.automatic && !authorization.explicit)
-  ) {
+): EndpointAuthorization | undefined {
+  if (authorization === undefined || authorization === 'public') return authorization
+  if (!authorization || typeof authorization !== 'object' || Array.isArray(authorization)) {
     throw new TypeError(
       'Endpoint authorization must be "public" or declare an automatic or explicit policy.',
     )
@@ -317,8 +312,10 @@ export function validateEndpointAuthorization(
   if (unknown !== undefined) {
     throw new TypeError(`Unknown endpoint authorization option "${unknown}".`)
   }
+  const { automatic, explicit } = authorization
+  const policies = { automatic, explicit }
   for (const kind of ['automatic', 'explicit'] as const) {
-    const policy = authorization[kind]
+    const policy = policies[kind]
     if (policy === undefined) continue
     if (
       !policy ||
@@ -332,6 +329,9 @@ export function validateEndpointAuthorization(
       )
     }
   }
+  if (explicit) return Object.freeze({ automatic, explicit })
+  if (automatic) return Object.freeze({ automatic })
+  throw new TypeError('Endpoint authorization must declare an automatic or explicit policy.')
 }
 
 function deny(): never {

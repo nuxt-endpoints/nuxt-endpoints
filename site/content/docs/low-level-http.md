@@ -130,21 +130,19 @@ export default defineEndpoint({
 
 ## Empty responses
 
-An explicit 204 can be declared as a media response and returned with
-`respond`:
+Declare an empty body and return the status explicitly:
 
 ```ts
+import { z } from 'zod'
+
 export default defineEndpoint({
-  responses: {
-    204: { media: 'application/octet-stream', description: 'Deleted' },
-  },
-  handler: (event) => event.respond(204, new Uint8Array()),
+  responses: { 204: z.undefined() },
+  handler: (event) => event.respond(204, undefined),
 })
 ```
 
-For strict HTTP semantics where no content type or body should be emitted,
-return `new Response(null, { status: 204 })` without a response schema and
-use `.raw()` on the client.
+With an explicit authorization policy, pass the approval as the third argument:
+`event.respond(204, undefined, { approval })`.
 
 ## When to keep a plain Nitro route
 

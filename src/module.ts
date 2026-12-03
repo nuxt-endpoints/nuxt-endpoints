@@ -35,7 +35,7 @@ import { defineEndpoint } from './runtime/route-handler'
 import {
   defineAutomaticPolicy,
   defineExplicitPolicy,
-  validateEndpointAuthorization,
+  normalizeEndpointAuthorization,
 } from './runtime/authorization'
 import { idempotencyRuntimeOptionKeys } from './runtime/idempotency'
 import { isMediaResponseContract } from './runtime/response'
@@ -776,7 +776,7 @@ export function getEndpointFromCarrier(
     )
   }
 
-  validateEndpointAuthorization(definition.authorization)
+  const authorization = normalizeEndpointAuthorization(definition.authorization)
   const mediaResponse = hasMediaResponse(definition)
   const idempotency = parseEndpointIdempotencyMetadata(definition.idempotency)
   const form = resolveFormMetadata(definition)
@@ -796,7 +796,7 @@ export function getEndpointFromCarrier(
   }
   return {
     ...(definition.name !== undefined ? { name: definition.name } : {}),
-    ...(definition.authorization !== undefined ? { authorizationDeclared: true as const } : {}),
+    ...(authorization !== undefined ? { authorizationDeclared: true as const } : {}),
     ...(mediaResponse ? { mediaResponse: true as const } : {}),
     ...(idempotency ? { idempotency } : {}),
     ...(form ? { form } : {}),

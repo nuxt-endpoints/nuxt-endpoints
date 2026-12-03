@@ -306,8 +306,8 @@ describe('endpoint idempotency runtime', () => {
     const request = () =>
       createEvent({ body: { amount: 100 }, headers: { 'idempotency-key': 'request-1' } })
 
-    await expect(handler(request())).resolves.toBeUndefined()
-    await expect(handler(request())).resolves.toBeUndefined()
+    await expect(handler(request())).resolves.toBeNull()
+    await expect(handler(request())).resolves.toBeNull()
     expect(execute).toHaveBeenCalledOnce()
     expect(setResponseStatus).toHaveBeenLastCalledWith(expect.anything(), 204)
   })
