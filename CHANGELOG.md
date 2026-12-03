@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.0](https://github.com/nuxt-endpoints/nuxt-endpoints/compare/v0.15.1...v0.16.0) (2026-12-03)
+
+
+### Features
+
+* improve authorization inference and declaration diagnostics ([#8](https://github.com/nuxt-endpoints/nuxt-endpoints/issues/8)) ([0c1b77c](https://github.com/nuxt-endpoints/nuxt-endpoints/commit/0c1b77cbb79db979f807d0a3216afa1d584141bd))
+
 ## 0.15.1 - 2026-12-03
 
 - Preserve authorization policies declared through getters or non-enumerable properties when constructing endpoints.
