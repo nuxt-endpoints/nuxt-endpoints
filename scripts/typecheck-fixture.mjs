@@ -129,3 +129,32 @@ if (nuxtMajor === 4 && nuxtMinor >= 6) {
   ])
   console.log('native fetch fixture types check clean')
 }
+
+const authorizationFixture = 'test/fixtures/authorization'
+const nuxi = join(repositoryRoot, 'node_modules/.bin/nuxi')
+await run(nuxi, ['prepare', authorizationFixture])
+await run(process.execPath, [
+  tsc,
+  '--pretty',
+  'false',
+  '-p',
+  join(authorizationFixture, '.nuxt/tsconfig.server.json'),
+  '--lib',
+  'esnext,dom,dom.iterable',
+  '--noUncheckedIndexedAccess',
+  'false',
+])
+console.log('authorization fixture types check clean')
+
+const missingDeclaration = await run(nuxi, ['prepare', authorizationFixture], {
+  env: { ...process.env, NUXT_ENDPOINTS_TEST_UNDECLARED: '1' },
+}).then(
+  () => '',
+  (error) => error.message,
+)
+if (!/GET \/undeclared .*requires an authorization declaration/.test(missingDeclaration)) {
+  throw new Error(
+    `Expected the missing authorization declaration to fail discovery.\n${missingDeclaration}`,
+  )
+}
+console.log('authorization fixture rejects an undeclared route at build time')

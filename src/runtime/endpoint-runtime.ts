@@ -7,6 +7,7 @@
 import type { EndpointDefinition } from './contract'
 import type { EndpointIdempotencyContext } from './endpoint'
 import { validateIdempotencyTtl } from './idempotency'
+import type { IdempotencyStoredResponse } from './idempotency'
 import {
   type EndpointIdempotencyPolicy,
   validateEndpointIdempotencyPolicy,
@@ -33,6 +34,13 @@ export type EndpointRuntimeRouteMethod = (typeof endpointRuntimeRouteMethods)[nu
 type RouteIdempotencyContext = EndpointIdempotencyContext<EndpointDefinition>
 
 export type EndpointRouteIdempotencyRuntime = {
+  /** Completed requests on explicit endpoints require opt-in or a fresh permission check. */
+  replayAuthorization?:
+    | 'allow'
+    | ((
+        context: RouteIdempotencyContext,
+        response: Readonly<IdempotencyStoredResponse>,
+      ) => MaybePromise<boolean>)
   fingerprint?: (context: RouteIdempotencyContext) => MaybePromise<unknown>
   replayStatuses?: readonly number[]
   leaseTtlMs?: number
@@ -85,16 +93,15 @@ export type EndpointRuntime = {
   /** Runtime-only overrides keyed by generated route template and HTTP method. */
   routes?: EndpointRouteRuntimeMap
   /**
-   * Everything the generated OpenAPI document needs that no endpoint contract
-   * can supply: servers, security schemes, tags, and any last-mile edit.
+   * Application-wide OpenAPI metadata such as servers, shared schemes, tags,
+   * and document customization.
    */
   openApi?: EndpointOpenApiRuntime
 }
 
 /**
  * The document-level half of OpenAPI generation. Endpoint contracts describe
- * operations; nothing about an endpoint says where the API is deployed or how
- * it is authenticated, so those belong to the application and live here.
+ * operations and can declare their own HTTP security requirements.
  */
 export type EndpointOpenApiRuntime = {
   /**
@@ -226,12 +233,21 @@ function validateEndpointRouteIdempotencyRuntime(location: string, value: unknow
   const options = value as EndpointRouteIdempotencyRuntime
   assertOnlyRuntimeKeys(
     options,
-    ['fingerprint', 'replayStatuses', 'leaseTtlMs', 'replayTtlMs'],
+    ['fingerprint', 'replayAuthorization', 'replayStatuses', 'leaseTtlMs', 'replayTtlMs'],
     `${location}.idempotency`,
   )
   if (options.fingerprint !== undefined && typeof options.fingerprint !== 'function') {
     throw new TypeError(
       `defineEndpointRuntime(): ${location}.idempotency.fingerprint must be a function.`,
+    )
+  }
+  if (
+    options.replayAuthorization !== undefined &&
+    options.replayAuthorization !== 'allow' &&
+    typeof options.replayAuthorization !== 'function'
+  ) {
+    throw new TypeError(
+      `defineEndpointRuntime(): ${location}.idempotency.replayAuthorization must be "allow" or a function.`,
     )
   }
   if (options.replayStatuses !== undefined) {

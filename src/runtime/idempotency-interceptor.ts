@@ -5,6 +5,7 @@
 // storage claim/replay, and completion, and always resolves to an
 // `EndpointRuntimeResponse` rather than mutating the event itself.
 import type { EndpointDefinition } from './contract'
+import { assertAuthorizedReplay } from './authorization'
 import { createRuntimeError, getRuntimeRequestHeaders } from './platform'
 import type { RuntimeEvent } from './platform'
 import type {
@@ -81,6 +82,7 @@ const replaySafeResponseHeaders = new Set([
 
 export function createIdempotencyInterceptor<DEFINITION extends EndpointDefinition>(input: {
   options: NormalizedEndpointIdempotencyOptions
+  authorization?: EndpointDefinition['authorization']
   getRouteIdentity: () => EndpointRouteIdentity | undefined
   getPolicy: () => EndpointIdempotencyPolicy | undefined
   getRouteOptions: () => EndpointRouteIdempotencyRuntime | undefined
@@ -94,11 +96,14 @@ export function createIdempotencyInterceptor<DEFINITION extends EndpointDefiniti
 }): EndpointHandlerWrapper<DEFINITION> {
   const {
     options: idempotency,
+    authorization,
     getRouteIdentity,
     getPolicy,
     getRouteOptions,
     negotiatesResponseMediaType,
   } = input
+
+  const policies = authorization && authorization !== 'public' ? authorization : undefined
 
   return async (context, next) => {
     const key = readIdempotencyKey(context.event, idempotency.headerName)
@@ -149,6 +154,13 @@ export function createIdempotencyInterceptor<DEFINITION extends EndpointDefiniti
       })
     }
 
+    if (policies && runtime.scope === 'global') {
+      throw createRuntimeError({
+        statusCode: 500,
+        statusMessage: 'Idempotency Scope Error',
+        data: { message: 'Authorized endpoints require a principal-scoped idempotency resolver.' },
+      })
+    }
     const storage = await runtime.storage(runtimeContext)
     assertIdempotencyStorage(storage)
     const scope = runtime.scope === 'global' ? 'global' : await runtime.scope(runtimeContext)
@@ -176,7 +188,10 @@ export function createIdempotencyInterceptor<DEFINITION extends EndpointDefiniti
           body: context.body,
           ...(negotiatesResponseMediaType ? { responseMediaType: context.responseMediaType } : {}),
         }
-    const fingerprint = await createIdempotencyFingerprint(projection)
+    const fingerprint = await createIdempotencyFingerprint(
+      projection,
+      policies && [policies.automatic?.id ?? null, policies.explicit?.id ?? null],
+    )
     const storageKey = await createIdempotencyStorageKey({
       method: routeIdentity.method,
       routeTemplate: routeIdentity.routeTemplate,
@@ -192,6 +207,13 @@ export function createIdempotencyInterceptor<DEFINITION extends EndpointDefiniti
     })
 
     if (claim.outcome === 'completed') {
+      if (policies?.explicit) {
+        const replay = routeOptions?.replayAuthorization
+        assertAuthorizedReplay(
+          replay === 'allow' ||
+            (typeof replay === 'function' && (await replay(context, claim.response)) === true),
+        )
+      }
       return toReplayResponse(claim.response)
     }
     if (claim.outcome === 'conflict') {

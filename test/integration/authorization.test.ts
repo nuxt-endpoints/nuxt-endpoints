@@ -1,0 +1,46 @@
+import { fileURLToPath } from 'node:url'
+import { describe, expect, it } from 'vitest'
+
+if (process.env.NUXT_ENDPOINTS_E2E === '1') {
+  const { fetch, setup, $fetch } = await import('@nuxt/test-utils/e2e')
+
+  describe('authorization Nuxt integration', async () => {
+    await setup({
+      rootDir: fileURLToPath(new URL('../fixtures/authorization', import.meta.url)),
+      server: true,
+      port: 53497,
+      setupTimeout: 120000,
+    })
+
+    it('runs each method with its own authorization declaration', async () => {
+      await expect($fetch('/api/resources')).resolves.toEqual({ ok: true })
+      const post = (id: number) =>
+        fetch('/api/resources', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ id }),
+        })
+      const allowed = await post(1)
+      expect(allowed.status).toBe(200)
+      await expect(allowed.json()).resolves.toEqual({ id: 1 })
+      expect((await post(2)).status).toBe(403)
+
+      const schema = await $fetch('/_endpoints/schema')
+      expect(schema).toMatchObject({
+        paths: {
+          '/api/resources': {
+            get: { security: [], 'x-ne-authorization': 'public' },
+            post: {
+              'x-ne-authorization': { explicit: 'resource:read' },
+              responses: { 403: expect.any(Object) },
+            },
+          },
+        },
+      })
+    })
+  })
+} else {
+  describe.skip('authorization Nuxt integration', () => {
+    it('runs with NUXT_ENDPOINTS_E2E=1', () => {})
+  })
+}

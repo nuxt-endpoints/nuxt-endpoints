@@ -118,6 +118,17 @@ export type {
   MemoryIdempotencyStorageOptions,
 } from './idempotency'
 export { createMemoryIdempotencyStorage } from './idempotency'
+export { createTestApproval, defineAutomaticPolicy, defineExplicitPolicy } from './authorization'
+export type {
+  Approval,
+  AuthorizationDecision,
+  AuthorizationOpenApi,
+  AuthorizationRequest,
+  AutomaticPolicy,
+  EndpointAuthorization,
+  ExplicitAuthorizationRequest,
+  ExplicitPolicy,
+} from './authorization'
 export { defineEndpoint } from './route-handler'
 export type {
   ApplyEndpointPaginationFromRoute,

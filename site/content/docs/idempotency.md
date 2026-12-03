@@ -112,6 +112,10 @@ operations whose stored responses contain no caller-specific secrets. For an
 anonymous operation with caller-specific data, derive scope from a
 server-trusted anonymous session identifier instead.
 
+Endpoints with automatic or explicit policies require a principal-scoped
+resolver. Automatic authorization runs before replay, and explicit endpoints
+can configure a [replay permission check](/docs/authorization#idempotency).
+
 ### Authenticated endpoints
 
 Use a trusted user, tenant, or session identity as the scope. If middleware has
@@ -137,7 +141,7 @@ its runtime configuration.
 
 ## Route-specific runtime settings
 
-Fingerprint, replay-status, and TTL exceptions can be keyed by generated route
+Fingerprint, replay authorization, replay-status, and TTL exceptions can be keyed by generated route
 template and lowercase HTTP method. Route settings win over common policy:
 
 ```ts

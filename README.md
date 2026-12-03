@@ -9,6 +9,8 @@ Validate Nuxt server requests, type responses by HTTP status, and generate OpenA
 
 [Documentation](https://nuxt-endpoints.github.io/nuxt-endpoints/) · [Type playground](https://nuxt-endpoints.github.io/nuxt-endpoints/playground)
 
+[Authorization policies](https://nuxt-endpoints.github.io/nuxt-endpoints/docs/authorization) can check access before the handler runs and require a request-bound approval for a successful response.
+
 ## Quick start
 
 Install the module and a schema library (this example uses Zod).

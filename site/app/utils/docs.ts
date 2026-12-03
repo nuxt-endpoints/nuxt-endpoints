@@ -25,6 +25,7 @@ export const docsNavSections = [
       { label: 'Pinia Colada', to: '/docs/pinia-colada' },
       { label: 'OpenAPI', to: '/docs/openapi' },
       { label: 'Schema Libraries', to: '/docs/schema-libraries' },
+      { label: 'Authorization', to: '/docs/authorization' },
       { label: 'Idempotency', to: '/docs/idempotency' },
       { label: 'Low-level HTTP', to: '/docs/low-level-http' },
       { label: 'Incremental Adoption', to: '/docs/incremental-adoption' },

@@ -1,3 +1,4 @@
+import type { EndpointAuthorization } from './authorization'
 import type { RuntimeEvent } from './platform'
 import type { InferInput, InferOutput, ValidatorSchema } from './validator'
 import type { ResponseOptions, StatusCode, StatusResponse } from './response'
@@ -124,6 +125,7 @@ export type ResponseContract =
   | ValidatorSchema
   | {
       body: ValidatorSchema
+      approval?: 'optional'
       description?: string
       /**
        * Media type for this validated JSON body. Restricted to JSON media
@@ -260,6 +262,7 @@ export type EndpointDefinition = EndpointRequestContract & {
   idempotency?: EndpointIdempotencyMetadata
   form?: EndpointFormContract
   pagination?: EndpointPaginationContract
+  authorization?: EndpointAuthorization
 }
 
 export type EndpointContext<DEFINITION extends EndpointDefinition> = {

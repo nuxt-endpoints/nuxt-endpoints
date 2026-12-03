@@ -66,6 +66,14 @@ const features = [
               <a v-if="feature.honoDocs" class="link" :href="feature.honoDocs">Zod OpenAPI</a>
             </td>
           </tr>
+          <tr class="row">
+            <th class="cell -feature" scope="row">Resource authorization before success</th>
+            <td class="cell">Application checks</td>
+            <td class="cell -module">
+              <NuxtLink class="link" to="/docs/authorization">Request-bound approval</NuxtLink>
+            </td>
+            <td class="cell">Application checks in middleware or handlers</td>
+          </tr>
         </tbody>
       </table>
     </div>

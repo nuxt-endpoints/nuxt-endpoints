@@ -21,6 +21,11 @@ export {
   readRuntimeFormData,
   readRuntimeTextBody,
 } from './request'
-export { createRuntimeError, setRuntimeResponseHeaders, setRuntimeResponseStatus } from './response'
+export {
+  createRuntimeError,
+  getRuntimeErrorStatus,
+  setRuntimeResponseHeaders,
+  setRuntimeResponseStatus,
+} from './response'
 export type { RuntimeHttpErrorOptions } from './response'
 export type { EndpointWireValue } from './wire'

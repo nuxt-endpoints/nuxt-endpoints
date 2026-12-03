@@ -1,11 +1,18 @@
 import type {
+  AuthorizationDeclarationConstraint,
+  ResponseApprovalConstraint,
+  EndpointAuthorization,
+  EndpointAuthorizationFields,
+  EndpointRouteResponder,
+  EndpointRouteHandlerReturn as HandlerReturn,
+} from './authorization'
+import type {
   DeepReadonly,
   EndpointBodyMediaTypeMap,
   EndpointContext,
   EndpointDefinition,
   EndpointIdempotencyInput,
   EndpointResponsesContract,
-  HandlerReturn,
   HasEndpointResponses,
   NormalizeEndpointIdempotencyInput,
   WidenCapturedReturn,
@@ -36,6 +43,16 @@ import { defineEndpointMethodHandlers, defineEndpointMethods } from './endpoint-
 import type { RuntimeEvent, RuntimeRouteEvent } from './platform'
 import type { InferInput, ValidatorSchema } from './validator'
 
+/** Augmented by Nuxt in the server type context when declarations are required. */
+export interface EndpointAuthorizationConfig {}
+
+type RouteAuthorization<Auth> = { authorization?: Auth } & (EndpointAuthorizationConfig extends {
+  requireDeclaration: true
+}
+  ? { authorization: EndpointAuthorization }
+  : Record<never, never>) &
+  AuthorizationDeclarationConstraint<Auth>
+
 type EndpointRequestInput<PARAMS, QUERY, HEADERS, BODY> = {
   params?: PARAMS
   query?: QUERY
@@ -65,10 +82,10 @@ export type EndpointRouteEvent<DEFINITION extends EndpointDefinition = EndpointD
   RuntimeEvent & {
     readonly routeDef: DEFINITION
     readonly validated: Pick<EndpointContext<DEFINITION>, 'params' | 'query' | 'headers' | 'body'>
-    readonly respond: EndpointContext<DEFINITION>['respond']
+    readonly respond: EndpointRouteResponder<DEFINITION>
     readonly bodyMediaType: EndpointContext<DEFINITION>['bodyMediaType']
     readonly responseMediaType: EndpointContext<DEFINITION>['responseMediaType']
-  }
+  } & EndpointAuthorizationFields<DEFINITION>
 
 type CapturedRouteHandler<DEFINITION extends EndpointDefinition, ACTUAL_RETURN> = (
   event: EndpointRouteEvent<DEFINITION>,
@@ -88,10 +105,11 @@ type RouteHandlerInput<
   PAGINATION,
   DEFINITION extends EndpointDefinition,
   ACTUAL_RETURN,
+  AUTHORIZATION,
 > = {
   name?: string
   validate?: EndpointRequestInput<PARAMS, QUERY, HEADERS, BODY>
-  responses?: RESPONSES
+  responses?: RESPONSES & ResponseApprovalConstraint<NoInfer<AUTHORIZATION>, NoInfer<RESPONSES>>
   params?: never
   request?: never
   response?: never
@@ -102,7 +120,8 @@ type RouteHandlerInput<
   form?: FORM & NativeFormProjectionConstraint<FORM, QUERY, HEADERS, BODY, IDEMPOTENCY>
   pagination?: PAGINATION & PaginationContractConstraint<PAGINATION, QUERY, RESPONSES>
   handler: CapturedRouteHandler<DEFINITION, ACTUAL_RETURN>
-} & RouteContractIdempotencyConstraint<IDEMPOTENCY>
+} & RouteContractIdempotencyConstraint<IDEMPOTENCY> &
+  RouteAuthorization<AUTHORIZATION>
 
 type RuntimeMethodMetadata = {
   name?: string
@@ -110,6 +129,7 @@ type RuntimeMethodMetadata = {
   description?: string
   tags?: string[]
   idempotency?: RouteContractIdempotencyInput
+  authorization?: EndpointAuthorization
 }
 
 type RuntimeMethodRequest = EndpointRequestInput<
@@ -128,6 +148,7 @@ type RuntimeMethodDefinition = RuntimeMethodMetadata & {
 
 type RuntimeMethodsDefinition = {
   handler?: never
+  authorization?: never
   name?: never
   validate?: { params?: ValidatorSchema }
   responses?: never
@@ -170,6 +191,7 @@ type EndpointDefinitionOf<Method, Params> = {
   idempotency: NormalizeEndpointIdempotencyInput<PropertyOf<Method, 'idempotency'>>
   form: PropertyOf<Method, 'form'>
   pagination: PaginationOf<Method>
+  authorization: PropertyOf<Method, 'authorization'>
 }
 
 type RouteMethodKeys<Definition> = Extract<keyof Definition, RouteMethodKey>
@@ -188,6 +210,7 @@ type ResolvedRuntimeMethodDefinition<
   Request extends RuntimeMethodRequest,
   Responses extends EndpointResponsesContract | undefined,
   Pagination extends EndpointPaginationContract | undefined = undefined,
+  Auth = undefined,
 > = {
   name: PropertyOf<Metadata, 'name'>
   params: Params
@@ -200,7 +223,21 @@ type ResolvedRuntimeMethodDefinition<
   tags: PropertyOf<Metadata, 'tags'>
   idempotency: NormalizeEndpointIdempotencyInput<PropertyOf<Metadata, 'idempotency'>>
   pagination: Pagination
+  authorization: Auth
 }
+
+type RuntimeMethodHandlerReturn<
+  Params extends ValidatorSchema | undefined,
+  Metadata extends RuntimeMethodMetadata,
+  Request extends RuntimeMethodRequest,
+  Responses extends EndpointResponsesContract | undefined,
+  Pagination extends EndpointPaginationContract | undefined,
+  Auth extends EndpointAuthorization | undefined,
+> = DeepReadonly<
+  HandlerReturn<
+    ResolvedRuntimeMethodDefinition<Params, Metadata, Request, Responses, Pagination, Auth>
+  >
+>
 
 type InferredRuntimeMethod<
   Params extends ValidatorSchema | undefined,
@@ -209,19 +246,21 @@ type InferredRuntimeMethod<
   Responses extends EndpointResponsesContract | undefined,
   ActualReturn,
   Pagination extends EndpointPaginationContract | undefined = undefined,
-> = Metadata & {
-  validate?: Request
-  responses?: Responses
-  params?: never
-  request?: never
-  response?: never
-  pagination?: Pagination &
-    PaginationContractConstraint<Pagination, PropertyOf<Request, 'query'>, Responses>
-  handler: CapturedRouteHandler<
-    ResolvedRuntimeMethodDefinition<Params, Metadata, Request, Responses, Pagination>,
-    ActualReturn
-  >
-}
+  Auth extends EndpointAuthorization | undefined = undefined,
+> = Metadata &
+  RouteAuthorization<Auth> & {
+    validate?: Request
+    responses?: Responses & ResponseApprovalConstraint<NoInfer<Auth>, NoInfer<Responses>>
+    params?: never
+    request?: never
+    response?: never
+    pagination?: Pagination &
+      PaginationContractConstraint<Pagination, PropertyOf<Request, 'query'>, Responses>
+    handler: CapturedRouteHandler<
+      ResolvedRuntimeMethodDefinition<Params, Metadata, Request, Responses, Pagination, Auth>,
+      ActualReturn
+    >
+  }
 
 type RouteMethodHandlerReturns<Definition> = {
   -readonly [Method in RouteMethodKeys<Definition>]-?: HandlerReturnOf<Definition[Method]>
@@ -337,6 +376,7 @@ type AssembledRouteDefinition<
   IDEMPOTENCY,
   FORM,
   PAGINATION,
+  AUTHORIZATION,
 > = AssembledEndpointContract<
   PARAMS,
   ApplyPaginationQuery<QUERY, PAGINATION>,
@@ -350,6 +390,7 @@ type AssembledRouteDefinition<
   idempotency: NormalizeEndpointIdempotencyInput<IDEMPOTENCY>
   form: FORM
   pagination: PAGINATION
+  authorization: AUTHORIZATION
 }
 
 type CursorPaginatedRouteHandlerInput<
@@ -366,10 +407,11 @@ type CursorPaginatedRouteHandlerInput<
   ITEM extends ValidatorSchema,
   DEFINITION extends EndpointDefinition,
   ACTUAL_RETURN,
+  AUTHORIZATION,
 > = {
   name?: string
   validate?: EndpointRequestInput<PARAMS, QUERY, HEADERS, BODY>
-  responses?: RESPONSES
+  responses?: RESPONSES & ResponseApprovalConstraint<NoInfer<AUTHORIZATION>, NoInfer<RESPONSES>>
   params?: never
   request?: never
   response?: never
@@ -381,7 +423,8 @@ type CursorPaginatedRouteHandlerInput<
   pagination: EndpointCursorPaginationContract<ITEM> &
     PaginationContractConstraint<EndpointCursorPaginationContract<ITEM>, QUERY, RESPONSES>
   handler: CapturedRouteHandler<NoInfer<DEFINITION>, ACTUAL_RETURN>
-} & RouteContractIdempotencyConstraint<IDEMPOTENCY>
+} & RouteContractIdempotencyConstraint<IDEMPOTENCY> &
+  RouteAuthorization<AUTHORIZATION>
 
 /** Creates an H3 handler and exposes its endpoint definition for build-time route discovery. */
 export function defineEndpoint<
@@ -395,10 +438,8 @@ export function defineEndpoint<
   TAGS extends string[] | undefined = undefined,
   const IDEMPOTENCY extends RouteContractIdempotencyInput | undefined = undefined,
   const FORM extends EndpointFormContract | undefined = undefined,
+  const AUTHORIZATION extends EndpointAuthorization | undefined = undefined,
   const ITEM extends ValidatorSchema = ValidatorSchema,
-  const ACTUAL_RETURN extends DeepReadonly<
-    CursorPaginationPage<ITEM> | StatusResponse<number, unknown>
-  > = DeepReadonly<CursorPaginationPage<ITEM> | StatusResponse<number, unknown>>,
   DEFINITION extends EndpointDefinition = AssembledRouteDefinition<
     PARAMS,
     QUERY,
@@ -410,7 +451,17 @@ export function defineEndpoint<
     TAGS,
     IDEMPOTENCY,
     FORM,
-    EndpointCursorPaginationContract<ITEM>
+    EndpointCursorPaginationContract<ITEM>,
+    AUTHORIZATION
+  >,
+  const ACTUAL_RETURN extends DeepReadonly<
+    AUTHORIZATION extends { explicit: object }
+      ? HandlerReturn<DEFINITION>
+      : CursorPaginationPage<ITEM> | StatusResponse<number, unknown>
+  > = DeepReadonly<
+    AUTHORIZATION extends { explicit: object }
+      ? HandlerReturn<DEFINITION>
+      : CursorPaginationPage<ITEM> | StatusResponse<number, unknown>
   >,
 >(
   definition: CursorPaginatedRouteHandlerInput<
@@ -426,7 +477,8 @@ export function defineEndpoint<
     FORM,
     ITEM,
     DEFINITION,
-    ACTUAL_RETURN
+    ACTUAL_RETURN,
+    AUTHORIZATION
   >,
 ): EndpointRouteEventHandler<
   CursorPaginatedRouteHandlerInput<
@@ -442,7 +494,8 @@ export function defineEndpoint<
     FORM,
     ITEM,
     DEFINITION,
-    ACTUAL_RETURN
+    ACTUAL_RETURN,
+    AUTHORIZATION
   >,
   CursorPaginationPage<ITEM>
 >
@@ -458,6 +511,7 @@ export function defineEndpoint<
   const IDEMPOTENCY extends RouteContractIdempotencyInput | undefined = undefined,
   const FORM extends EndpointFormContract | undefined = undefined,
   const PAGINATION extends EndpointPaginationContract | undefined = undefined,
+  const AUTHORIZATION extends EndpointAuthorization | undefined = undefined,
   DEFINITION extends EndpointDefinition = AssembledRouteDefinition<
     PARAMS,
     QUERY,
@@ -469,7 +523,8 @@ export function defineEndpoint<
     TAGS,
     IDEMPOTENCY,
     FORM,
-    PAGINATION
+    PAGINATION,
+    AUTHORIZATION
   >,
   const ACTUAL_RETURN extends DeepReadonly<
     HandlerReturn<
@@ -484,7 +539,8 @@ export function defineEndpoint<
         TAGS,
         IDEMPOTENCY,
         FORM,
-        PAGINATION
+        PAGINATION,
+        AUTHORIZATION
       >
     >
   > = DeepReadonly<
@@ -500,7 +556,8 @@ export function defineEndpoint<
         TAGS,
         IDEMPOTENCY,
         FORM,
-        PAGINATION
+        PAGINATION,
+        AUTHORIZATION
       >
     >
   >,
@@ -522,7 +579,8 @@ export function defineEndpoint<
       FORM,
       PAGINATION,
       DEFINITION,
-      ACTUAL_RETURN
+      ACTUAL_RETURN,
+      AUTHORIZATION
     > & { pagination?: never },
 ): EndpointRouteEventHandler<
   ROUTE_DEFINITION &
@@ -539,7 +597,8 @@ export function defineEndpoint<
       FORM,
       PAGINATION,
       DEFINITION,
-      ACTUAL_RETURN
+      ACTUAL_RETURN,
+      AUTHORIZATION
     > & {
       idempotency: NormalizeEndpointIdempotencyInput<IDEMPOTENCY>
       form: FORM
@@ -558,60 +617,97 @@ export function defineEndpoint<
   const GetRequest extends RuntimeMethodRequest = Record<never, never>,
   const GetResponses extends EndpointResponsesContract | undefined = undefined,
   const GetPagination extends EndpointPaginationContract | undefined = undefined,
-  const GetReturn extends DeepReadonly<
-    HandlerReturn<
-      ResolvedRuntimeMethodDefinition<Params, GetMetadata, GetRequest, GetResponses, GetPagination>
-    >
-  > = DeepReadonly<
-    HandlerReturn<
-      ResolvedRuntimeMethodDefinition<Params, GetMetadata, GetRequest, GetResponses, GetPagination>
-    >
+  const GetAuth extends EndpointAuthorization | undefined = undefined,
+  const GetReturn extends RuntimeMethodHandlerReturn<
+    Params,
+    GetMetadata,
+    GetRequest,
+    GetResponses,
+    GetPagination,
+    GetAuth
+  > = RuntimeMethodHandlerReturn<
+    Params,
+    GetMetadata,
+    GetRequest,
+    GetResponses,
+    GetPagination,
+    GetAuth
   >,
   const PostMetadata extends RuntimeMethodMetadata = Record<never, never>,
   const PostRequest extends RuntimeMethodRequest = Record<never, never>,
   const PostResponses extends EndpointResponsesContract | undefined = undefined,
-  const PostReturn extends DeepReadonly<
-    HandlerReturn<ResolvedRuntimeMethodDefinition<Params, PostMetadata, PostRequest, PostResponses>>
-  > = DeepReadonly<
-    HandlerReturn<ResolvedRuntimeMethodDefinition<Params, PostMetadata, PostRequest, PostResponses>>
+  const PostAuth extends EndpointAuthorization | undefined = undefined,
+  const PostReturn extends RuntimeMethodHandlerReturn<
+    Params,
+    PostMetadata,
+    PostRequest,
+    PostResponses,
+    undefined,
+    PostAuth
+  > = RuntimeMethodHandlerReturn<
+    Params,
+    PostMetadata,
+    PostRequest,
+    PostResponses,
+    undefined,
+    PostAuth
   >,
   const PutMetadata extends RuntimeMethodMetadata = Record<never, never>,
   const PutRequest extends RuntimeMethodRequest = Record<never, never>,
   const PutResponses extends EndpointResponsesContract | undefined = undefined,
-  const PutReturn extends DeepReadonly<
-    HandlerReturn<ResolvedRuntimeMethodDefinition<Params, PutMetadata, PutRequest, PutResponses>>
-  > = DeepReadonly<
-    HandlerReturn<ResolvedRuntimeMethodDefinition<Params, PutMetadata, PutRequest, PutResponses>>
-  >,
+  const PutAuth extends EndpointAuthorization | undefined = undefined,
+  const PutReturn extends RuntimeMethodHandlerReturn<
+    Params,
+    PutMetadata,
+    PutRequest,
+    PutResponses,
+    undefined,
+    PutAuth
+  > = RuntimeMethodHandlerReturn<Params, PutMetadata, PutRequest, PutResponses, undefined, PutAuth>,
   const PatchMetadata extends RuntimeMethodMetadata = Record<never, never>,
   const PatchRequest extends RuntimeMethodRequest = Record<never, never>,
   const PatchResponses extends EndpointResponsesContract | undefined = undefined,
-  const PatchReturn extends DeepReadonly<
-    HandlerReturn<
-      ResolvedRuntimeMethodDefinition<Params, PatchMetadata, PatchRequest, PatchResponses>
-    >
-  > = DeepReadonly<
-    HandlerReturn<
-      ResolvedRuntimeMethodDefinition<Params, PatchMetadata, PatchRequest, PatchResponses>
-    >
+  const PatchAuth extends EndpointAuthorization | undefined = undefined,
+  const PatchReturn extends RuntimeMethodHandlerReturn<
+    Params,
+    PatchMetadata,
+    PatchRequest,
+    PatchResponses,
+    undefined,
+    PatchAuth
+  > = RuntimeMethodHandlerReturn<
+    Params,
+    PatchMetadata,
+    PatchRequest,
+    PatchResponses,
+    undefined,
+    PatchAuth
   >,
   const DeleteMetadata extends RuntimeMethodMetadata = Record<never, never>,
   const DeleteRequest extends RuntimeMethodRequest = Record<never, never>,
   const DeleteResponses extends EndpointResponsesContract | undefined = undefined,
-  const DeleteReturn extends DeepReadonly<
-    HandlerReturn<
-      ResolvedRuntimeMethodDefinition<Params, DeleteMetadata, DeleteRequest, DeleteResponses>
-    >
-  > = DeepReadonly<
-    HandlerReturn<
-      ResolvedRuntimeMethodDefinition<Params, DeleteMetadata, DeleteRequest, DeleteResponses>
-    >
+  const DeleteAuth extends EndpointAuthorization | undefined = undefined,
+  const DeleteReturn extends RuntimeMethodHandlerReturn<
+    Params,
+    DeleteMetadata,
+    DeleteRequest,
+    DeleteResponses,
+    undefined,
+    DeleteAuth
+  > = RuntimeMethodHandlerReturn<
+    Params,
+    DeleteMetadata,
+    DeleteRequest,
+    DeleteResponses,
+    undefined,
+    DeleteAuth
   >,
   const Definition extends Record<string, unknown> = Record<never, never>,
 >(
   definition: Definition & {
     /** A method group contains handlers only inside method entries. */
     handler?: never
+    authorization?: never
     /** A name identifies one HTTP method, so declare it inside the method entry. */
     name?: never
     validate?: {
@@ -636,17 +732,44 @@ export function defineEndpoint<
       GetRequest,
       GetResponses,
       GetReturn,
-      GetPagination
+      GetPagination,
+      GetAuth
     >
-    post?: InferredRuntimeMethod<Params, PostMetadata, PostRequest, PostResponses, PostReturn>
-    put?: InferredRuntimeMethod<Params, PutMetadata, PutRequest, PutResponses, PutReturn>
-    patch?: InferredRuntimeMethod<Params, PatchMetadata, PatchRequest, PatchResponses, PatchReturn>
+    post?: InferredRuntimeMethod<
+      Params,
+      PostMetadata,
+      PostRequest,
+      PostResponses,
+      PostReturn,
+      undefined,
+      PostAuth
+    >
+    put?: InferredRuntimeMethod<
+      Params,
+      PutMetadata,
+      PutRequest,
+      PutResponses,
+      PutReturn,
+      undefined,
+      PutAuth
+    >
+    patch?: InferredRuntimeMethod<
+      Params,
+      PatchMetadata,
+      PatchRequest,
+      PatchResponses,
+      PatchReturn,
+      undefined,
+      PatchAuth
+    >
     delete?: InferredRuntimeMethod<
       Params,
       DeleteMetadata,
       DeleteRequest,
       DeleteResponses,
-      DeleteReturn
+      DeleteReturn,
+      undefined,
+      DeleteAuth
     >
     /** Derived from the `get` entry with the body dropped. */
     head?: never
@@ -666,17 +789,44 @@ export function defineEndpoint<
       GetRequest,
       GetResponses,
       GetReturn,
-      GetPagination
+      GetPagination,
+      GetAuth
     >
-    post?: InferredRuntimeMethod<Params, PostMetadata, PostRequest, PostResponses, PostReturn>
-    put?: InferredRuntimeMethod<Params, PutMetadata, PutRequest, PutResponses, PutReturn>
-    patch?: InferredRuntimeMethod<Params, PatchMetadata, PatchRequest, PatchResponses, PatchReturn>
+    post?: InferredRuntimeMethod<
+      Params,
+      PostMetadata,
+      PostRequest,
+      PostResponses,
+      PostReturn,
+      undefined,
+      PostAuth
+    >
+    put?: InferredRuntimeMethod<
+      Params,
+      PutMetadata,
+      PutRequest,
+      PutResponses,
+      PutReturn,
+      undefined,
+      PutAuth
+    >
+    patch?: InferredRuntimeMethod<
+      Params,
+      PatchMetadata,
+      PatchRequest,
+      PatchResponses,
+      PatchReturn,
+      undefined,
+      PatchAuth
+    >
     delete?: InferredRuntimeMethod<
       Params,
       DeleteMetadata,
       DeleteRequest,
       DeleteResponses,
-      DeleteReturn
+      DeleteReturn,
+      undefined,
+      DeleteAuth
     >
   },
   RouteMethodSuccessBody<Definition>
@@ -722,6 +872,10 @@ function toEndpointRouteEvent<DEFINITION extends EndpointDefinition>(
   routeDef: DEFINITION,
 ): EndpointRouteEvent<DEFINITION> {
   return Object.assign(context.event, {
+    ...('authorizationContext' in context
+      ? { authorizationContext: context.authorizationContext }
+      : {}),
+    ...('authorize' in context ? { authorize: context.authorize } : {}),
     routeDef,
     validated: {
       params: context.params,
@@ -732,7 +886,7 @@ function toEndpointRouteEvent<DEFINITION extends EndpointDefinition>(
     respond: context.respond,
     bodyMediaType: context.bodyMediaType,
     responseMediaType: context.responseMediaType,
-  })
+  }) as EndpointRouteEvent<DEFINITION>
 }
 
 function createEndpoint(definition: EndpointDefinition): DefinedEndpoint<EndpointDefinition> {
@@ -796,6 +950,11 @@ function assertEndpointAuthoringShape(
         `Endpoint contract \`${removed}\` is not supported. Declare input schemas under \`validate\` and status responses under \`responses\`.`,
       )
     }
+  }
+  if (definitionLocation === 'shared' && 'authorization' in definition) {
+    throw new TypeError(
+      'A method-group endpoint must declare authorization inside each method entry.',
+    )
   }
   const validate = definition.validate
   if (validate === undefined) return

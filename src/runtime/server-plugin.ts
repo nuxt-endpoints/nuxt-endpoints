@@ -32,6 +32,7 @@ type EndpointsRuntimeOptions = {
     enabled: boolean
     title: string
     version: string
+    authorizationExtension?: boolean
   }
 }
 
@@ -83,6 +84,7 @@ export async function initializeEndpointHandlers(
   return createOpenApiDocument(endpoints, {
     title: options.openApi.title,
     version: options.openApi.version,
+    authorizationExtension: options.openApi.authorizationExtension,
     // `document` and `extend` cannot come from `nuxt.config.ts`: one carries
     // arbitrary nested values and the other is a function, and module options
     // reach the server as JSON. They arrive from the endpoint runtime file for
@@ -150,6 +152,17 @@ export async function extractEndpoints(
       if (!marker) {
         throw new Error(
           idempotencyMetadataWithoutRuntimeMessage(`for ${definition.method} ${definition.route}`),
+        )
+      }
+      const authorization = contract.definition.authorization
+      if (
+        authorization &&
+        authorization !== 'public' &&
+        !marker.scope &&
+        runtime?.idempotency?.scope === 'global'
+      ) {
+        throw new Error(
+          `[nuxt-endpoints] Authorized idempotent endpoint ${identity.method} ${identity.routeTemplate} requires a principal-scoped idempotency resolver.`,
         )
       }
       if (!handler.__set_endpoint_route__) {
