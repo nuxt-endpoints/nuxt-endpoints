@@ -7,7 +7,7 @@ import {
   defineEndpoint,
   defineExplicitPolicy,
 } from '../../src/runtime'
-import type { Approval, ExplicitAuthorizationRequest } from '../../src/runtime'
+import type { Approval } from '../../src/runtime'
 
 const automatic = defineAutomaticPolicy({
   id: 'allocation:write',
@@ -17,13 +17,24 @@ const automatic = defineAutomaticPolicy({
 })
 const explicit = defineExplicitPolicy({
   id: 'allocation:update',
-  evaluate(
-    { authorizationContext }: ExplicitAuthorizationRequest<{ staffId: number }>,
-    input: { hours: number },
-  ) {
+  contextFrom: automatic,
+  evaluate({ authorizationContext }, input: { hours: number }) {
+    expectTypeOf(authorizationContext).toEqualTypeOf<{ staffId: number }>()
     return { allow: true, value: { staffId: authorizationContext.staffId, hours: input.hours } }
   },
 })
+const stringStaff = defineAutomaticPolicy({
+  id: 'staff:string',
+  evaluate: () => ({ allow: true, value: { staffId: 'staff-1' } }),
+})
+defineEndpoint({
+  // @ts-expect-error the explicit evaluator expects a numeric staffId
+  authorization: { automatic: stringStaff, explicit },
+  handler: () => {
+    throw Error()
+  },
+})
+
 const read = defineExplicitPolicy({
   id: 'allocation:read',
   evaluate(_, input: { staffId: number; hours: number }) {

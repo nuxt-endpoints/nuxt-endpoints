@@ -158,7 +158,13 @@ const missingDeclaration = await run(nuxi, ['prepare', authorizationFixture], {
   () => '',
   (error) => error.message,
 )
-if (!/GET \/undeclared .*requires an authorization declaration/.test(missingDeclaration)) {
+if (
+  !['GET', 'PATCH'].every((method) =>
+    new RegExp(
+      `${method} /undeclared .*undeclared[.]js.*requires an authorization declaration`,
+    ).test(missingDeclaration),
+  )
+) {
   throw new Error(
     `Expected the missing authorization declaration to fail discovery.\n${missingDeclaration}`,
   )
