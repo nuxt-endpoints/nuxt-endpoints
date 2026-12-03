@@ -196,17 +196,13 @@ type IdempotencyInputProperty<INPUT, KEY extends PropertyKey> = KEY extends keyo
   : never
 
 type IdempotencyHeaderNameFromInput<INPUT> = 'headerName' extends keyof INPUT
-  ?
-      | Extract<IdempotencyInputProperty<INPUT, 'headerName'>, string>
-      | (undefined extends IdempotencyInputProperty<INPUT, 'headerName'>
-          ? 'Idempotency-Key'
-          : never)
+  ? | Extract<IdempotencyInputProperty<INPUT, 'headerName'>, string>
+    | (undefined extends IdempotencyInputProperty<INPUT, 'headerName'> ? 'Idempotency-Key' : never)
   : 'Idempotency-Key'
 
 type IdempotencyRequiredFromInput<INPUT> = 'required' extends keyof INPUT
-  ?
-      | Extract<IdempotencyInputProperty<INPUT, 'required'>, boolean>
-      | (undefined extends IdempotencyInputProperty<INPUT, 'required'> ? true : never)
+  ? | Extract<IdempotencyInputProperty<INPUT, 'required'>, boolean>
+    | (undefined extends IdempotencyInputProperty<INPUT, 'required'> ? true : never)
   : true
 
 /** Converts authoring syntax into the metadata consumed after discovery. */
@@ -637,8 +633,9 @@ type DirectSuccessReturn<DEFINITION extends EndpointDefinition> = ResponseBodyFo
 >
 
 type StatusResponseReturn<DEFINITION extends EndpointDefinition> = {
-  [STATUS in keyof NormalizeResponses<DEFINITION>]: StatusNumber<STATUS> extends infer STATUS_NUMBER extends
-    StatusCode
+  [
+    STATUS in keyof NormalizeResponses<DEFINITION>
+  ]: StatusNumber<STATUS> extends infer STATUS_NUMBER extends StatusCode
     ? StatusResponse<STATUS_NUMBER, ResponseBody<NormalizeResponses<DEFINITION>[STATUS]>>
     : never
 }[keyof NormalizeResponses<DEFINITION>]

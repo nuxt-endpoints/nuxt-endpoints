@@ -384,9 +384,7 @@ const stackItems = [
           <Icon class="pv-icon" name="simple-icons:pinia" size="1rem" aria-hidden="true" />
           Pinia Colada integration
         </p>
-        <h2 class="title">
-          {{ pitch.title }} <span class="value">{{ pitch.titleAccent }}</span>
-        </h2>
+        <h2 class="title">{{ pitch.title }} <span class="value">{{ pitch.titleAccent }}</span></h2>
         <p class="p">{{ pitch.lead }}</p>
         <ul class="list">
           <li v-for="point in pitch.points" :key="point.icon" class="item">

@@ -445,8 +445,9 @@ type ServerResultForRoute<ROUTE extends EndpointRouteEntry> = [
 ] extends [never]
   ? never
   : {
-      [STATUS in keyof ServerResponsesForRoute<ROUTE>]: StatusNumber<STATUS> extends infer STATUS_NUMBER extends
-        number
+      [
+        STATUS in keyof ServerResponsesForRoute<ROUTE>
+      ]: StatusNumber<STATUS> extends infer STATUS_NUMBER extends number
         ? InferredResult<
             STATUS_NUMBER,
             IsSuccessStatus<STATUS_NUMBER>,
@@ -461,8 +462,9 @@ type ServerResultDataForRoute<ROUTE extends EndpointRouteEntry> = [
 ] extends [never]
   ? never
   : {
-      [STATUS in keyof ServerResponsesForRoute<ROUTE>]: StatusNumber<STATUS> extends infer STATUS_NUMBER extends
-        number
+      [
+        STATUS in keyof ServerResponsesForRoute<ROUTE>
+      ]: StatusNumber<STATUS> extends infer STATUS_NUMBER extends number
         ? InferredResult<
             STATUS_NUMBER,
             IsSuccessStatus<STATUS_NUMBER>,
@@ -477,8 +479,9 @@ type ServerRawResponseForRoute<ROUTE extends EndpointRouteEntry> = [
 ] extends [never]
   ? never
   : {
-      [STATUS in keyof ServerResponsesForRoute<ROUTE>]: StatusNumber<STATUS> extends infer STATUS_NUMBER extends
-        number
+      [
+        STATUS in keyof ServerResponsesForRoute<ROUTE>
+      ]: StatusNumber<STATUS> extends infer STATUS_NUMBER extends number
         ? TypedRawResponse<
             STATUS_NUMBER,
             IsSuccessStatus<STATUS_NUMBER>,

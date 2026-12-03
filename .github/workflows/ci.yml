@@ -23,7 +23,7 @@ jobs:
       matrix:
         node-version:
           - 22.22.3
-          - 22
+          - 26.14.0
 
     steps:
       - name: Checkout
@@ -43,18 +43,22 @@ jobs:
         run: vp run dev:prepare
 
       - name: Check
+        if: matrix.node-version == '22.22.3'
         run: vp run check
 
       - name: Install Chromium for browser E2E
-        if: matrix.node-version == '22.22.3'
+        if: matrix.node-version == '26.14.0'
         run: vp run test:e2e:browser:install
 
-      - name: Browser E2E
-        if: matrix.node-version == '22.22.3'
-        run: vp run test:e2e:browser 2>&1 | tee browser-e2e.log
+      - name: Check with browser E2E
+        if: matrix.node-version == '26.14.0'
+        shell: bash
+        env:
+          NUXT_ENDPOINTS_BROWSER_E2E: '1'
+        run: vp run check 2>&1 | tee browser-e2e.log
 
       - name: Upload Browser E2E log
-        if: always() && matrix.node-version == '22.22.3'
+        if: always() && matrix.node-version == '26.14.0'
         uses: actions/upload-artifact@v7
         with:
           name: browser-e2e-node-${{ matrix.node-version }}
@@ -98,7 +102,7 @@ jobs:
       - name: Setup Vite+
         uses: voidzero-dev/setup-vp@v1
         with:
-          node-version: 22.22.3
+          node-version-file: .node-version
           cache: true
           run-install: false
 
@@ -153,7 +157,7 @@ jobs:
       - name: Setup Vite+
         uses: voidzero-dev/setup-vp@v1
         with:
-          node-version: 22.22.3
+          node-version-file: .node-version
           cache: true
           run-install: false
 

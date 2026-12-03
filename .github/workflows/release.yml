@@ -29,7 +29,7 @@ jobs:
       - name: Setup Vite+
         uses: voidzero-dev/setup-vp@v1
         with:
-          node-version: 22.22.3
+          node-version-file: .node-version
           cache: false
           run-install: false
 
@@ -60,9 +60,6 @@ jobs:
 
       - name: Check
         run: vp run check
-
-      - name: Build package
-        run: vp run build
 
       - name: Pack release artifact
         run: vp pm pack --out /tmp/nuxt-endpoints.tgz

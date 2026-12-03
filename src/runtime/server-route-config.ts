@@ -114,19 +114,18 @@ type MatchingRouteScopes<CONFIG, PATH extends string> = CONFIG extends {
   : never
 
 type ScopeResponseMaps<SCOPE, METHOD extends string> = SCOPE extends unknown
-  ?
-      | (SCOPE extends { responses: infer RESPONSES extends EndpointResponsesContract }
-          ? RESPONSES
-          : never)
-      | (SCOPE extends { methods: infer METHODS }
-          ? METHOD extends keyof METHODS
-            ? METHODS[METHOD] extends {
-                responses: infer RESPONSES extends EndpointResponsesContract
-              }
-              ? RESPONSES
-              : never
+  ? | (SCOPE extends { responses: infer RESPONSES extends EndpointResponsesContract }
+        ? RESPONSES
+        : never)
+    | (SCOPE extends { methods: infer METHODS }
+        ? METHOD extends keyof METHODS
+          ? METHODS[METHOD] extends {
+              responses: infer RESPONSES extends EndpointResponsesContract
+            }
+            ? RESPONSES
             : never
-          : never)
+          : never
+        : never)
   : never
 
 type ResponseMapKeys<MAPS> = MAPS extends unknown ? keyof MAPS : never
