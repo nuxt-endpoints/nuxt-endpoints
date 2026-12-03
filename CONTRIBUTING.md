@@ -69,6 +69,18 @@ variable after the secret. The app's token lets its PRs and releases trigger
 the existing GitHub Actions workflows. The app uses the same branch rules
 as other contributors.
 
+Before enabling Release Please, set the repository Actions variable
+`NPM_TRUSTED_PUBLISHING_ENABLED` to `true` and configure npm trusted publishing
+for `release.yml` in the `npm` environment with permission to stage packages.
+
+If a GitHub Release is already published and staging was skipped, correct the
+configuration and use **Re-run all jobs** on that tag's **Stage npm release**
+run. Check that **Stage package on npm** succeeds, then approve the staged
+version on npm. If the run cannot be rerun, a maintainer with npm staging access
+can check out that same release tag, install with `vp install --frozen-lockfile`,
+pack with `vp pm pack --out /tmp/nuxt-endpoints.tgz`, and submit the tarball with
+`vp pm stage publish /tmp/nuxt-endpoints.tgz --access public --tag latest --registry https://registry.npmjs.org -- --no-git-checks`.
+
 ## Reporting bugs
 
 Please include:
