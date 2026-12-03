@@ -50,6 +50,25 @@ vp run fmt             # apply formatting
 - User documentation lives in `site/content/docs/` and the README. Maintainer
   architecture and migration notes live in `docs/`. Doc-only PRs are welcome.
 
+## Preparing releases
+
+Use Conventional Commit titles for squash merges that should appear in release
+notes. Use `fix:` for bug fixes, `feat:` for features, and `!` or a
+`BREAKING CHANGE:` footer for breaking changes.
+
+Release Please updates the version and changelog in a release PR. Merge it once
+CI and CodeRabbit pass. Release Please then publishes the GitHub Release, which
+starts the existing npm staging workflow. A package maintainer approves the
+staged version on npm with two-factor authentication.
+
+To enable Release Please, install a dedicated GitHub App on this repository
+with **Contents** and **Pull requests** read/write permissions. Store its
+private key in the `RELEASE_PLEASE_APP_PRIVATE_KEY` Actions secret and its
+client ID in the `RELEASE_PLEASE_APP_CLIENT_ID` Actions variable. Set the
+variable after the secret. The app's token lets its PRs and releases trigger
+the existing GitHub Actions workflows. The app uses the same branch rules
+as other contributors.
+
 ## Reporting bugs
 
 Please include:
