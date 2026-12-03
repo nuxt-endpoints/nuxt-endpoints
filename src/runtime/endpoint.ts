@@ -5,7 +5,7 @@ import {
   prepareAuthorization,
   optionalApprovalStatuses,
   throwAuthorizationFailure,
-  validateEndpointAuthorization,
+  normalizeEndpointAuthorization,
 } from './authorization'
 import type {
   CapturedEndpointHandler,
@@ -320,8 +320,7 @@ export class DefinedEndpoint<const DEFINITION extends EndpointDefinition> {
     let responseValidation = this.options.validation?.response === true
     const idempotencyOptions = this.idempotencyOptions
     const declaration = this.definition.authorization
-    const policies =
-      declaration && declaration !== 'public' ? Object.freeze({ ...declaration }) : undefined
+    const policies = declaration && declaration !== 'public' ? declaration : undefined
 
     // `routeIdentity` and `idempotencyPolicy` are injected after `.handler()`
     // returns (via `__set_endpoint_route__`/`__set_endpoint_runtime__`), so
@@ -1001,7 +1000,8 @@ export function defineEndpoint(
   // narrowing `definition.body` inline) so control-flow narrowing on a
   // generic parameter's property can't leak into `DEFINITION` inference for
   // the `return` below.
-  const { handler, idempotency, ...contract } = definition
+  const { handler, idempotency, authorization, ...metadata } = definition
+  const contract = { ...metadata, authorization: normalizeEndpointAuthorization(authorization) }
   validateEndpointDefinition(contract)
   const base = new DefinedEndpoint(contract, options)
   // Routing the merged form's `idempotency` slot through the builder method is
@@ -1024,7 +1024,6 @@ export function defineEndpoint(
 // stays out of runtime/index.ts so it does not become application API.
 export function validateEndpointDefinition(contract: EndpointDefinition): void {
   validateEndpointName(contract.name)
-  validateEndpointAuthorization(contract.authorization)
   validateEndpointIdempotencyDefinition(contract.idempotency)
   validateEndpointBodyDefinition(contract.body)
   validateEndpointResponseDefinitions(contract)
@@ -1671,7 +1670,27 @@ function applyEndpointResponse(event: RuntimeEvent, response: EndpointRuntimeRes
   if (response.headers) {
     setRuntimeResponseHeaders(event, { ...response.headers })
   }
-  return response.body
+  const { body } = response
+  if (!response.explicitStatus || response.status !== 204) return body
+
+  const stream = body instanceof Response ? body.body : body
+  if (stream instanceof ReadableStream) {
+    // A tee branch can wait for its sibling to finish before cancellation settles.
+    void stream.cancel().catch(() => {})
+  } else if (
+    stream &&
+    typeof stream === 'object' &&
+    'pipe' in stream &&
+    typeof stream.pipe === 'function' &&
+    'destroy' in stream &&
+    typeof stream.destroy === 'function'
+  ) {
+    stream.destroy()
+  }
+
+  if (!(body instanceof Response)) return null
+  // Let H3 apply the native headers over the declared defaults, preserving cookies.
+  return body.status === 204 ? body : new Response(null, { status: 204, headers: body.headers })
 }
 
 // The media type this status promises, or `undefined` when it is plain

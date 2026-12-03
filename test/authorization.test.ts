@@ -46,6 +46,52 @@ function saveAllocation(approval: Approval<'allocation:update', Allocation>) {
 }
 
 describe('endpoint authorization', () => {
+  it('evaluates policies declared through prototype getters', async () => {
+    const automatic = defineAutomaticPolicy({
+      id: 'allocation:access',
+      evaluate: ({ event }) => ({ allow: true, value: event.context.subject }),
+    })
+    class Policies {
+      get automatic() {
+        return automatic
+      }
+      get explicit() {
+        return allocationPolicy
+      }
+    }
+
+    const fetch = serve(
+      defineEndpoint({
+        authorization: new Policies(),
+        async handler({ authorizationContext, authorize, respond }) {
+          const approval = await authorize({ owner: 'alice', hours: 1 })
+          return respond(200, authorizationContext, { approval })
+        },
+      }),
+    )
+    expect((await fetch({ headers: { authorization: 'test-bob' } })).status).toBe(403)
+    const allowed = await fetch({ headers: { authorization: 'test-alice' } })
+    expect(allowed.status).toBe(200)
+    expect(await allowed.text()).toBe('alice')
+  })
+
+  it('sends an approved 204 with no body and preserves its headers', async () => {
+    const fetch = serve(
+      defineEndpoint({
+        authorization: { explicit: allocationPolicy },
+        responses: { 204: z.undefined() },
+        async handler({ authorize, respond }) {
+          const approval = await authorize({ owner: 'alice', hours: 1 })
+          return respond(204, undefined, { approval, headers: { etag: '"v1"' } })
+        },
+      }),
+    )
+    const response = await fetch({ headers: { authorization: 'test-alice' } })
+    expect(response.status).toBe(204)
+    expect(response.headers.get('etag')).toBe('"v1"')
+    expect(await response.text()).toBe('')
+  })
+
   it('treats approval in an error body as application data', async () => {
     const fetch = serve(
       defineEndpoint({

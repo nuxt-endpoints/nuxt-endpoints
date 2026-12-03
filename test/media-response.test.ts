@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { H3Event } from 'h3'
 import { z } from 'zod'
@@ -81,6 +82,56 @@ describe('media response contracts', () => {
     const result = await handler(createEvent())
 
     expect(result).toBe(stream)
+  })
+
+  it('preserves native Response headers when sending an explicit 204', async () => {
+    const endpoint = defineEndpointContract({
+      responses: { 204: { media: 'application/octet-stream' } },
+    })
+    const headers = new Headers({ etag: '"v1"', 'content-type': 'text/plain' })
+    headers.append('set-cookie', 'a=1')
+    headers.append('set-cookie', 'b=2')
+
+    for (const native of [
+      new Response(null, { status: 204, headers }),
+      new Response('body', { headers }),
+    ]) {
+      const handler = defineEndpointHandler(endpoint, ({ respond }) => respond(204, native))
+      const result = await handler(createEvent())
+
+      expect(result).toBeInstanceOf(Response)
+      const response = result as Response
+      expect(response.status).toBe(204)
+      expect(response.body).toBeNull()
+      expect(response.headers.get('etag')).toBe('"v1"')
+      expect(response.headers.get('content-type')).toBe('text/plain')
+      expect(response.headers.getSetCookie()).toEqual(['a=1', 'b=2'])
+    }
+  })
+
+  it('disposes of Web and Node streams discarded by an explicit 204', async () => {
+    const endpoint = defineEndpointContract({
+      responses: { 204: { media: 'application/octet-stream' } },
+    })
+    const cancelNative = vi.fn(() => {
+      throw new Error('Cancellation failed')
+    })
+    const native = new Response(new ReadableStream({ cancel: cancelNative }))
+    const cancelRaw = vi.fn(() => new Promise<void>(() => {}))
+    const raw = new ReadableStream({ cancel: cancelRaw })
+    const node = Readable.from(['body'])
+
+    const respondWith = (body: typeof native | typeof raw | typeof node) =>
+      defineEndpointHandler(endpoint, ({ respond }) => respond(204, body))(createEvent())
+
+    const nativeResult = await respondWith(native)
+    expect(nativeResult).toBeInstanceOf(Response)
+    expect((nativeResult as Response).status).toBe(204)
+    await expect(respondWith(raw)).resolves.toBeNull()
+    await expect(respondWith(node)).resolves.toBeNull()
+    expect(cancelNative).toHaveBeenCalledOnce()
+    expect(cancelRaw).toHaveBeenCalledOnce()
+    expect(node.destroyed).toBe(true)
   })
 
   it('lets a handler-supplied content-type win over the declared one, case-insensitively', async () => {

@@ -1,3 +1,4 @@
+import { normalizeEndpointAuthorization } from './authorization'
 import type {
   AuthorizationDeclarationConstraint,
   ResponseApprovalConstraint,
@@ -915,11 +916,18 @@ function toEndpointDefinition(
   definitionLocation: 'single' | 'method' = 'single',
 ): EndpointDefinition {
   assertEndpointAuthoringShape(definition, definitionLocation)
-  const { handler: _handler, validate, responses: authoredResponses, ...metadata } = definition
+  const {
+    handler: _handler,
+    validate,
+    authorization,
+    responses: authoredResponses,
+    ...metadata
+  } = definition
   const query = validate?.query
   const responses = normalizeResponses(authoredResponses)
   const contract: EndpointDefinition = {
     ...metadata,
+    authorization: normalizeEndpointAuthorization(authorization),
     idempotency: normalizeEndpointIdempotencyMetadata(metadata.idempotency),
     params,
     query,
