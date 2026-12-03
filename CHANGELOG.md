@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.1 - 2026-12-03
+
+- Preserve authorization policies declared through getters or non-enumerable properties when constructing endpoints.
+- Send explicit HTTP 204 responses without a body, including on idempotent replay. Preserve headers from native responses and release discarded response streams.
+- Use Node.js 26 LTS for development and releases, switch Oxlint to tsrs, and remove duplicate integration and release build steps.
+
 ## 0.15.0 - 2026-12-03
 
 - Declare automatic and resource-level authorization policies on endpoints. Explicit policies require a request-bound approval for successful responses. Includes declaration enforcement, scoped replay authorization, and OpenAPI security requirements.
