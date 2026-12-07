@@ -3,43 +3,31 @@ import { z } from 'zod'
 import {
   createResponse,
   createTestApproval,
-  defineAutomaticPolicy,
+  definePolicy,
+  defineEndpointMiddleware,
+  allow,
   defineEndpoint,
-  defineExplicitPolicy,
 } from '../../src/runtime'
 import type { Approval } from '../../src/runtime'
 
-const automatic = defineAutomaticPolicy({
+const staffId = defineEndpointMiddleware({ provide: () => 1 as number })
+const entry = definePolicy({
   id: 'allocation:write',
-  evaluate({ request }) {
-    return { allow: true, value: { staffId: request.url.length } }
-  },
+  requires: { staffId },
+  guard: ({ context }) => context.staffId > 0,
 })
-const explicit = defineExplicitPolicy({
+const policy = definePolicy<{ hours: number }>()({
   id: 'allocation:update',
-  contextFrom: automatic,
-  evaluate({ authorizationContext }, input: { hours: number }) {
-    expectTypeOf(authorizationContext).toEqualTypeOf<{ staffId: number }>()
-    return { allow: true, value: { staffId: authorizationContext.staffId, hours: input.hours } }
+  requires: { staffId },
+  guard: ({ context }) => context.staffId > 0,
+  approve({ context, input }) {
+    expectTypeOf(context.staffId).toEqualTypeOf<number>()
+    return allow({ staffId: context.staffId, hours: input.hours })
   },
 })
-const stringStaff = defineAutomaticPolicy({
-  id: 'staff:string',
-  evaluate: () => ({ allow: true, value: { staffId: 'staff-1' } }),
-})
-defineEndpoint({
-  // @ts-expect-error the explicit evaluator expects a numeric staffId
-  authorization: { automatic: stringStaff, explicit },
-  handler: () => {
-    throw Error()
-  },
-})
-
-const read = defineExplicitPolicy({
+const read = definePolicy<{ staffId: number; hours: number }>()({
   id: 'allocation:read',
-  evaluate(_, input: { staffId: number; hours: number }) {
-    return { allow: true, value: input }
-  },
+  approve: ({ input }) => allow(input),
 })
 const validate = { body: z.object({ hours: z.coerce.number() }) }
 const responses = {
@@ -62,23 +50,23 @@ const publicEndpoint = defineEndpoint({
 })
 expectTypeOf<Awaited<ReturnType<typeof publicEndpoint>>>().toEqualTypeOf<{ hours: number }>()
 
-const automaticOnly = defineEndpoint({
-  authorization: { automatic },
+const guardOnly = defineEndpoint({
+  authorization: entry,
+  provide: { staffId },
   validate,
   responses,
-  handler({ authorizationContext, validated }) {
-    expectTypeOf(authorizationContext).toEqualTypeOf<{ staffId: number }>()
+  handler({ endpointContext, validated }) {
+    expectTypeOf(endpointContext).toEqualTypeOf<{ readonly staffId: number }>()
     return validated.body
   },
 })
-expectTypeOf<Awaited<ReturnType<typeof automaticOnly>>>().toEqualTypeOf<{ hours: number }>()
+expectTypeOf<Awaited<ReturnType<typeof guardOnly>>>().toEqualTypeOf<{ hours: number }>()
 
 const both = defineEndpoint({
   validate,
   responses,
-  authorization: { automatic, explicit },
-  async handler({ authorizationContext, validated, authorize, respond }) {
-    expectTypeOf(authorizationContext).toEqualTypeOf<{ staffId: number }>()
+  authorization: policy,
+  async handler({ validated, authorize, respond }) {
     expectTypeOf(validated.body).toEqualTypeOf<{ hours: number }>()
     if (!validated.body.hours) return respond(404, { message: 'Missing' })
     const approval = await authorize(validated.body)
@@ -104,53 +92,51 @@ const both = defineEndpoint({
 })
 expectTypeOf<Awaited<ReturnType<typeof both>>>().toEqualTypeOf<{ hours: number }>()
 
-const explicitOnly = defineEndpoint({
-  authorization: { explicit: read },
+const approvalOnly = defineEndpoint({
+  authorization: read,
   async handler({ authorize, respond }) {
     return respond(201, { saved: true }, { approval: await authorize({ staffId: 1, hours: 2 }) })
   },
 })
-expectTypeOf<Awaited<ReturnType<typeof explicitOnly>>>().toEqualTypeOf<{ saved: boolean }>()
+expectTypeOf<Awaited<ReturnType<typeof approvalOnly>>>().toEqualTypeOf<{ saved: boolean }>()
 
-// @ts-expect-error the explicit policy requires context supplied by automatic
-defineEndpoint({ authorization: { explicit }, handler: () => createResponse(404, {}) })
 // @ts-expect-error ordinary success is not an authorized response
-defineEndpoint({ authorization: { explicit: read }, handler: () => ({ hours: 1 }) })
+defineEndpoint({ authorization: read, handler: () => ({ hours: 1 }) })
 // @ts-expect-error status helpers outside the bound responder cannot produce success
-defineEndpoint({ authorization: { explicit: read }, handler: () => createResponse(200, {}) })
+defineEndpoint({ authorization: read, handler: () => createResponse(200, {}) })
 // @ts-expect-error native responses cannot replace approved responses
-defineEndpoint({ authorization: { explicit: read }, handler: () => new Response('raw') })
+defineEndpoint({ authorization: read, handler: () => new Response('raw') })
 // @ts-expect-error undefined is not an approved no-content response
-defineEndpoint({ authorization: { explicit: read }, handler: () => undefined })
+defineEndpoint({ authorization: read, handler: () => undefined })
 // @ts-expect-error redirects also require approval
-defineEndpoint({ authorization: { explicit: read }, handler: () => createResponse(302, null) })
+defineEndpoint({ authorization: read, handler: () => createResponse(302, null) })
 
 defineEndpoint({
   get: { authorization: 'public', handler: () => ({ ok: true }) },
   post: {
     validate,
     responses,
-    authorization: { automatic, explicit },
+    authorization: policy,
     async handler({ validated, authorize, respond }) {
       return respond(200, validated.body, { approval: await authorize(validated.body) })
     },
   },
 })
 // @ts-expect-error each declared method enforces its own contract
-defineEndpoint({ post: { authorization: { explicit: read }, handler: () => new Response('raw') } })
+defineEndpoint({ post: { authorization: read, handler: () => new Response('raw') } })
 
-const conditionalAuthorization = Math.random() > 0.5 ? 'public' : { explicit: read }
+const conditionalAuthorization = Math.random() > 0.5 ? 'public' : read
 // @ts-expect-error the presence of explicit authorization must be known when authoring the handler
 defineEndpoint({ authorization: conditionalAuthorization, handler: () => true })
 
-const misspelled = { automatic, explict: read }
+const misspelled = { id: 'read', aproove: () => true }
 // @ts-expect-error an unknown property cannot silently skip the explicit policy
 defineEndpoint({ authorization: misspelled, handler: () => true })
 
 const pagination = { kind: 'cursor', item: z.object({ hours: z.number() }) } as const
 defineEndpoint({
   pagination,
-  authorization: { explicit: read },
+  authorization: read,
   async handler({ validated, authorize, respond }) {
     const hours = validated.query.limit
     const approval = await authorize({ staffId: 1, hours })
@@ -159,15 +145,19 @@ defineEndpoint({
 })
 const unapprovedPage = () => ({ items: [{ hours: 1 }] })
 // @ts-expect-error a generated pagination envelope requires approval too
-defineEndpoint({ pagination, authorization: { explicit: read }, handler: unapprovedPage })
+defineEndpoint({ pagination, authorization: read, handler: unapprovedPage })
 
 const optionalRedirect = { body: z.null(), approval: 'optional' } as const
-const policy = { explicit: read }
+const redirectPolicy = read
 const empty = () => {
   throw new Error()
 }
-// @ts-expect-error success statuses cannot waive approval
-defineEndpoint({ authorization: policy, responses: { 200: optionalRedirect }, handler: empty })
+defineEndpoint({
+  authorization: redirectPolicy,
+  // @ts-expect-error success statuses cannot waive approval
+  responses: { 200: optionalRedirect },
+  handler: empty,
+})
 // @ts-expect-error a waiver requires an explicit policy
 defineEndpoint({ authorization: 'public', responses: { 303: optionalRedirect }, handler: empty })
 defineEndpoint({
@@ -181,3 +171,41 @@ defineEndpoint({
     return respond(303, null, { headers: { location: '/login' } })
   },
 })
+
+const team = defineEndpointMiddleware({
+  responses: { 409: z.object({ reason: z.string() }) },
+  provide(_, _dependencies, fail) {
+    if (Math.random() < 0) return fail(409, { reason: 'missing team' })
+    // @ts-expect-error only declared failure bodies are accepted
+    if (Math.random() < 0) return fail(409, { reason: 1 })
+    // @ts-expect-error only declared failure statuses are accepted
+    if (Math.random() < 0) return fail(404, { reason: 'missing team' })
+    return { id: 1 }
+  },
+})
+const teamName = defineEndpointMiddleware({
+  requires: { team },
+  provide: (_, { team }) => String(team.id),
+})
+const teamRoute = defineEndpoint({
+  get: {
+    provide: { teamName },
+    handler({ endpointContext }) {
+      expectTypeOf(endpointContext.teamName).toEqualTypeOf<string>()
+      // @ts-expect-error only directly declared dependencies are exposed
+      expectTypeOf(endpointContext.team).toBeUnknown()
+      return 1
+    },
+  },
+})
+type TeamContract = import('../../src/runtime').EndpointDefinitionFromRoute<
+  (typeof teamRoute)['~routeDef'],
+  'get'
+>
+type TeamResult = import('../../src/runtime').EndpointResult<{
+  path: '/team'
+  method: 'get'
+  definition: TeamContract
+  handlerReturn: number
+}>
+expectTypeOf<Extract<TeamResult, { status: 409 }>['body']>().toEqualTypeOf<{ reason: string }>()

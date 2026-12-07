@@ -1,9 +1,12 @@
+import membership from '../middleware/membership'
 import { z } from 'zod'
 
-const readResource = defineExplicitPolicy({
+const readResource = definePolicy<{ id: number }>()({
   id: 'resource:read',
+  requires: { membership },
+  guard: ({ context }) => context.membership.canRead,
   openApi: { description: 'Resource must be visible to the current caller.' },
-  evaluate(_, { id }: { id: number }) {
+  approve({ input: { id } }) {
     return id === 1 ? { allow: true, value: { id } } : { allow: false }
   },
 })
@@ -14,7 +17,7 @@ export default defineEndpoint({
     handler: () => ({ ok: true }),
   },
   post: {
-    authorization: { explicit: readResource },
+    authorization: readResource,
     validate: { body: z.object({ id: z.number() }) },
     responses: { 200: z.object({ id: z.number() }) },
     async handler({ authorize, respond, validated }) {

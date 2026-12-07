@@ -249,6 +249,7 @@ export type EndpointFormContract =
     })
 
 export type EndpointDefinition = EndpointRequestContract & {
+  middlewareResponses?: EndpointResponsesContract
   /** Optional stable property name for the generated `$endpoint` client. */
   name?: string
   responses?: EndpointResponsesContract

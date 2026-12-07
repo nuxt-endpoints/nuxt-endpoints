@@ -150,22 +150,18 @@ export function createOpenApiDocument(
     operations.add(operationId)
 
     const authorization = endpoint.definition.authorization
-    const policies =
-      authorization && authorization !== 'public'
-        ? [authorization.automatic, authorization.explicit]
-        : []
-    const descriptions = unique(
-      policies.flatMap((policy) =>
-        policy?.openApi?.description ? [policy.openApi.description] : [],
-      ),
-    )
-    let security: OpenApiSecurityRequirement[] | undefined =
-      authorization === 'public' ? [] : undefined
-    for (const policy of policies) {
-      const http = policy?.openApi?.http
-      if (http?.security?.length) security = andSecurityRequirements(security, http.security)
-      if (http?.securitySchemes) securitySchemes = { ...securitySchemes, ...http.securitySchemes }
-    }
+    const metadata = authorization && authorization !== 'public' ? authorization.openApi : undefined
+    const descriptions = metadata?.description ? [metadata.description] : []
+    const security =
+      authorization === 'public'
+        ? []
+        : metadata?.http?.security?.map((requirement) =>
+            Object.fromEntries(
+              Object.entries(requirement).map(([scheme, scopes]) => [scheme, [...scopes]]),
+            ),
+          )
+    if (metadata?.http?.securitySchemes)
+      securitySchemes = { ...securitySchemes, ...metadata.http.securitySchemes }
 
     const responses = createResponses(
       endpoint.definition,
@@ -188,10 +184,7 @@ export function createOpenApiDocument(
         options.authorizationExtension && authorization
           ? authorization === 'public'
             ? 'public'
-            : omitUndefined({
-                automatic: authorization.automatic?.id,
-                explicit: authorization.explicit?.id,
-              })
+            : authorization.id
           : undefined,
       tags: endpoint.definition.tags,
       parameters: createParameters(endpoint, schemaContext),
@@ -218,26 +211,6 @@ export function createOpenApiDocument(
   options.extend?.(document)
 
   return document
-}
-
-function andSecurityRequirements(
-  first: OpenApiSecurityRequirement[] | undefined,
-  second: readonly Readonly<Record<string, readonly string[]>>[],
-): OpenApiSecurityRequirement[] {
-  return (first ?? [{}]).flatMap((left) =>
-    second.map((right) => {
-      const names = unique([...Object.keys(left), ...Object.keys(right)])
-      return Object.fromEntries(
-        names.map((name) => [
-          name,
-          unique([
-            ...(Object.hasOwn(left, name) ? left[name]! : []),
-            ...(Object.hasOwn(right, name) ? right[name]! : []),
-          ]),
-        ]),
-      )
-    }),
-  )
 }
 
 function openApiPath(path: string): string {
@@ -397,7 +370,12 @@ function createResponses(
     }),
   ) as OpenApiOperation['responses']
 
-  for (const responseMap of serverResponseMaps) {
+  const middleware = Object.fromEntries(
+    Object.entries(definition.middlewareResponses ?? {}).filter(
+      ([status]) => !(status in responses) && !serverResponseMaps.some((map) => status in map),
+    ),
+  )
+  for (const responseMap of [middleware, ...serverResponseMaps]) {
     for (const [status, response] of Object.entries(responseMap)) {
       mergeOpenApiResponse(
         generated,

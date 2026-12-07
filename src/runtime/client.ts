@@ -1,3 +1,4 @@
+import type { MergeResponseMaps } from './server-route-config'
 import { createRouter, type RadixRouter } from 'radix3'
 import type {
   EndpointClientOptions,
@@ -434,11 +435,14 @@ type EndpointContractRawResponse<ROUTE extends EndpointRouteEntry> =
     ? EndpointRawResponseValue<NormalizeResponses<ROUTE['definition']>>
     : InferredEndpointRawResponseValue<RouteHandlerReturn<ROUTE>>
 
-type ServerResponsesForRoute<ROUTE extends EndpointRouteEntry> = ROUTE extends {
-  serverResponses: infer RESPONSES extends EndpointResponsesContract
-}
-  ? RESPONSES
-  : {}
+type ServerResponsesForRoute<ROUTE extends EndpointRouteEntry> = MergeResponseMaps<
+  | (ROUTE extends {
+      serverResponses: infer RESPONSES extends EndpointResponsesContract
+    }
+      ? RESPONSES
+      : {})
+  | (ROUTE['definition'] extends { middlewareResponses: infer M } ? M : never)
+>
 
 type ServerResultForRoute<ROUTE extends EndpointRouteEntry> = [
   keyof ServerResponsesForRoute<ROUTE>,
@@ -572,6 +576,14 @@ type FrameworkClientBody<DEFINITION extends EndpointDefinition, BODY> =
     : EndpointWireValue<BODY>
 
 type EndpointFrameworkResult<ROUTE extends EndpointRouteEntry, WITH_HEADERS extends boolean> =
+  | (ROUTE['definition'] extends { authorization: { id: string } }
+      ? InferredResult<
+          403,
+          false,
+          FrameworkClientBody<ROUTE['definition'], { statusCode: 403; statusMessage?: string }>,
+          WITH_HEADERS
+        >
+      : never)
   | (HasRequestValidation<ROUTE['definition']> extends true
       ? InferredResult<
           400,

@@ -141,7 +141,7 @@ export default defineEndpoint({
 })
 ```
 
-With an explicit authorization policy, pass the approval as the third argument:
+With a policy declaring `approve`, pass the approval as the third argument:
 `event.respond(204, undefined, { approval })`.
 
 ## When to keep a plain Nitro route

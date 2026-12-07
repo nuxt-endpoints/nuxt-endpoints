@@ -1,3 +1,8 @@
+import {
+  prepareProviders,
+  type ContextProviders,
+  type ProvidedContext,
+} from './endpoint-middleware'
 import type {
   EndpointDefinition,
   EndpointResponseStatus,
@@ -31,10 +36,6 @@ export type AuthorizationRequest = {
   readonly request: Request
 }
 
-export type ExplicitAuthorizationRequest<Context = unknown> = AuthorizationRequest & {
-  readonly authorizationContext: Context
-}
-
 export type AuthorizationDecision<Value> =
   | { readonly allow: true; readonly value: Value }
   | { readonly allow: false }
@@ -51,145 +52,133 @@ export type AuthorizationOpenApi = {
   }
 }
 
-export type AutomaticPolicy<Id extends string, Context> = {
-  readonly kind: 'automatic'
+type PolicyRequest<P extends ContextProviders> = AuthorizationRequest & {
+  readonly context: ProvidedContext<P>
+}
+type Guard<P extends ContextProviders> = (args: PolicyRequest<P>) => MaybePromise<boolean>
+type Approve<P extends ContextProviders, Input, Payload> = (
+  args: PolicyRequest<P> & { readonly input: Input },
+) => MaybePromise<AuthorizationDecision<Payload>>
+
+const policyBrand = Symbol.for('nuxt-endpoints.policy')
+type PolicyBase<Id extends string, P extends ContextProviders> = {
+  readonly [policyBrand]: object
   readonly id: Id
   readonly openApi?: AuthorizationOpenApi
-  readonly evaluate: (request: AuthorizationRequest) => MaybePromise<AuthorizationDecision<Context>>
+  readonly requires: P
+  readonly resolveContext: ReturnType<typeof prepareProviders>
 }
-
-export type ExplicitPolicy<Id extends string, Input, Payload, Context = unknown> = {
-  readonly kind: 'explicit'
-  readonly id: Id
-  readonly openApi?: AuthorizationOpenApi
-  readonly evaluate: (
-    request: ExplicitAuthorizationRequest<Context>,
-    input: Input,
-  ) => MaybePromise<AuthorizationDecision<Payload>>
+type PolicyOptions<Id extends string, P extends ContextProviders> = {
+  id: Id
+  requires?: P
+  openApi?: AuthorizationOpenApi
 }
-
-type AnyAutomaticPolicy = AutomaticPolicy<string, unknown>
-type AnyExplicitPolicy = ExplicitPolicy<string, never, unknown, never>
-
+type PolicyWithApproval = PolicyBase<string, ContextProviders> & {
+  approve: (args: never) => MaybePromise<AuthorizationDecision<unknown>>
+}
+type RuntimeGuard = (args: never) => MaybePromise<boolean>
 export type EndpointAuthorization =
   | 'public'
-  | {
-      readonly automatic: AnyAutomaticPolicy
-      readonly explicit?: AnyExplicitPolicy
-    }
-  | {
-      readonly automatic?: AnyAutomaticPolicy
-      readonly explicit: AnyExplicitPolicy
-    }
+  | (PolicyBase<string, ContextProviders> & { guard: RuntimeGuard; approve?: never })
+  | (PolicyWithApproval & { guard?: RuntimeGuard })
+type GrantedValue<D> = Extract<D, { allow: true; value: unknown }>['value']
+export const allow = <Value>(value: Value) => ({ allow: true as const, value })
+export const deny = () => ({ allow: false as const })
 
-type GrantedValue<Decision> = Extract<Decision, { allow: true; value: unknown }>['value']
-
-export function defineAutomaticPolicy<
-  const Id extends string,
-  Decision extends AuthorizationDecision<unknown>,
->(
-  policy: Omit<AutomaticPolicy<Id, unknown>, 'kind' | 'evaluate'> & {
-    evaluate: (request: AuthorizationRequest) => MaybePromise<Decision>
-  },
-): AutomaticPolicy<Id, GrantedValue<Decision>> {
-  return Object.freeze({ ...policy, kind: 'automatic' }) as AutomaticPolicy<
-    Id,
-    GrantedValue<Decision>
-  >
+type ApprovalPolicyOptions<Id extends string, P extends ContextProviders, Input, D> = PolicyOptions<
+  Id,
+  P
+> & {
+  guard?: Guard<P>
+  approve: (args: PolicyRequest<P> & { input: Input }) => MaybePromise<D>
+}
+type ApprovalPolicy<Id extends string, P extends ContextProviders, Input, D> = PolicyBase<Id, P> & {
+  approve: Approve<P, Input, GrantedValue<D>>
+  guard?: Guard<P>
+}
+interface PolicyBuilder<Input> {
+  <
+    const Id extends string,
+    const P extends ContextProviders = {},
+    D extends AuthorizationDecision<unknown> = AuthorizationDecision<unknown>,
+  >(
+    options: ApprovalPolicyOptions<Id, P, Input, D>,
+  ): ApprovalPolicy<Id, P, Input, D>
 }
 
-export function defineExplicitPolicy<
+export function definePolicy<Input>(): PolicyBuilder<Input>
+export function definePolicy<const Id extends string, const P extends ContextProviders = {}>(
+  options: PolicyOptions<Id, P> & { guard: Guard<P>; approve?: never },
+): PolicyBase<Id, P> & { guard: Guard<P> }
+export function definePolicy<
   const Id extends string,
-  Input,
-  Decision extends AuthorizationDecision<unknown>,
-  Context = unknown,
->(
-  policy: Omit<ExplicitPolicy<Id, Input, unknown, Context>, 'kind' | 'evaluate'> & {
-    /** Infer the evaluator context from this automatic policy's successful value. */
-    contextFrom?: AutomaticPolicy<string, Context>
-    evaluate: (
-      request: ExplicitAuthorizationRequest<Context>,
-      input: Input,
-    ) => MaybePromise<Decision>
+  Input = void,
+  const P extends ContextProviders = {},
+  D extends AuthorizationDecision<unknown> = AuthorizationDecision<unknown>,
+>(options: ApprovalPolicyOptions<Id, P, Input, D>): ApprovalPolicy<Id, P, Input, D>
+export function definePolicy(
+  options?: PolicyOptions<string, ContextProviders> & {
+    guard?: (args: never) => unknown
+    approve?: (args: never) => unknown
   },
-): ExplicitPolicy<Id, Input, GrantedValue<Decision>, Context> {
-  const { contextFrom: _contextFrom, ...definition } = policy
-  return Object.freeze({ ...definition, kind: 'explicit' }) as ExplicitPolicy<
-    Id,
-    Input,
-    GrantedValue<Decision>,
-    Context
-  >
+): unknown {
+  if (arguments.length === 0) return definePolicy
+  if (!options) throw new TypeError('Expected a policy definition')
+  const { id, guard, approve, openApi } = options
+  const unknownKey = Object.keys(options).find(
+    (key) => !['id', 'guard', 'approve', 'requires', 'openApi'].includes(key),
+  )
+  if (unknownKey) throw new TypeError('Unknown policy option: ' + unknownKey)
+  if (
+    !id?.trim() ||
+    (!guard && !approve) ||
+    (guard !== undefined && typeof guard !== 'function') ||
+    (approve !== undefined && typeof approve !== 'function')
+  )
+    throw new TypeError('definePolicy requires an ID and a guard or approve callback')
+  const requires = Object.freeze({ ...options.requires })
+  const policy = {
+    id,
+    guard,
+    approve,
+    openApi,
+    requires,
+    resolveContext: prepareProviders(requires),
+  }
+  return Object.freeze(Object.defineProperty(policy, policyBrand, { value: policy }))
 }
 
-/** A detached approval for unit tests of domain functions. */
-export function createTestApproval<Id extends string, Input, Payload, Context>(
-  _policy: ExplicitPolicy<Id, Input, Payload, Context>,
-  payload: NoInfer<Payload>,
-): Approval<Id, Payload> {
+type PolicyPayload<P extends PolicyWithApproval> = GrantedValue<Awaited<ReturnType<P['approve']>>>
+type PolicyInput<P extends PolicyWithApproval> = Parameters<P['approve']>[0] extends {
+  input: infer I
+}
+  ? I
+  : never
+
+export function createTestApproval<P extends PolicyWithApproval>(
+  _policy: P,
+  payload: NoInfer<PolicyPayload<P>>,
+): Approval<P['id'], PolicyPayload<P>> {
   return makeApproval(payload)
 }
 
-type AutomaticContext<Auth> = Auth extends { automatic: AutomaticPolicy<string, infer Context> }
-  ? Context
-  : undefined
-
-type RequiredExplicitPolicy<Auth> = Auth extends {
-  explicit: infer Policy extends AnyExplicitPolicy
-}
-  ? Policy
-  : never
-
-type PolicyContext<Policy extends AnyExplicitPolicy> = Parameters<
-  Policy['evaluate']
->[0]['authorizationContext']
-
-type PossibleExplicitPolicy<Auth> = Auth extends object
-  ? 'explicit' extends keyof Auth
-    ? NonNullable<Auth['explicit']>
-    : never
-  : never
-
-type UnknownAuthorizationKeys<Auth> = Auth extends object
-  ? Exclude<keyof Auth, 'automatic' | 'explicit'>
-  : never
-
-/** If any variant can declare an explicit policy, every variant must supply one
- * and the route must provide the context its evaluator expects. */
-type ExplicitPolicyConstraint<Auth> = [PossibleExplicitPolicy<Auth>] extends [never]
-  ? unknown
-  : [Auth] extends [{ explicit: AnyExplicitPolicy }]
-    ? [AutomaticContext<Auth>] extends [PolicyContext<RequiredExplicitPolicy<Auth>>]
-      ? unknown
-      : {
-          authorization: {
-            explicit: ExplicitPolicy<string, never, unknown, AutomaticContext<Auth>>
-          }
-        }
-    : never
-
-export type AuthorizationDeclarationConstraint<Auth> = [UnknownAuthorizationKeys<Auth>] extends [
+export type AuthorizationDeclarationConstraint<Auth> = [Extract<Auth, PolicyWithApproval>] extends [
   never,
 ]
-  ? ExplicitPolicyConstraint<Auth>
-  : never
+  ? unknown
+  : [Auth] extends [PolicyWithApproval]
+    ? unknown
+    : never
 
-type PolicyInput<Policy extends AnyExplicitPolicy> = Parameters<Policy['evaluate']>[1]
-type PolicyPayload<Policy extends AnyExplicitPolicy> = GrantedValue<
-  Awaited<ReturnType<Policy['evaluate']>>
->
-
-export type EndpointAuthorizationFields<Definition extends EndpointDefinition> =
-  (Definition extends { authorization: { automatic: AnyAutomaticPolicy } }
-    ? { readonly authorizationContext: AutomaticContext<Definition['authorization']> }
-    : {}) &
-    (Definition extends { authorization: { explicit: infer Policy extends AnyExplicitPolicy } }
-      ? {
-          readonly authorize: (
-            input: PolicyInput<Policy>,
-          ) => Promise<Approval<Policy['id'], PolicyPayload<Policy>>>
-        }
-      : {})
+export type EndpointAuthorizationFields<D extends EndpointDefinition> = D extends {
+  authorization: infer P extends PolicyWithApproval
+}
+  ? {
+      readonly authorize: (
+        ...args: [PolicyInput<P>] extends [void] ? [] : [input: PolicyInput<P>]
+      ) => Promise<Approval<P['id'], PolicyPayload<P>>>
+    }
+  : {}
 
 type ErrorStatusString = `${4 | 5}${Digit}${Digit}`
 type Digit = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
@@ -207,7 +196,7 @@ type OptionalApprovalStatus<Responses> = {
 
 export type ResponseApprovalConstraint<Auth, Responses> = {
   [Status in keyof Responses]: 'approval' extends keyof Responses[Status]
-    ? [Auth] extends [{ explicit: AnyExplicitPolicy }]
+    ? [Auth] extends [PolicyWithApproval]
       ? StatusNumber<Status> extends RedirectStatus
         ? { body: unknown; approval?: 'optional' }
         : never
@@ -218,7 +207,7 @@ export type ResponseApprovalConstraint<Auth, Responses> = {
 type AvailableStatus<Definition extends EndpointDefinition> =
   HasEndpointResponses<Definition> extends true ? EndpointResponseStatus<Definition> : number
 
-type ApprovalOptions<Policy extends AnyExplicitPolicy> = ResponseOptions & {
+type ApprovalOptions<Policy extends PolicyWithApproval> = ResponseOptions & {
   approval: Approval<Policy['id'], PolicyPayload<Policy>>
 }
 
@@ -227,7 +216,10 @@ type ResponseBody<Definition extends EndpointDefinition, Status extends number> 
     ? ResponseBodyForStatus<NormalizeResponses<Definition>, Status>
     : unknown
 
-type ApprovalResponder<Definition extends EndpointDefinition, Policy extends AnyExplicitPolicy> = (<
+type ApprovalResponder<
+  Definition extends EndpointDefinition,
+  Policy extends PolicyWithApproval,
+> = (<
   const Status extends AvailableStatus<Definition>,
   const Body extends ResponseBody<Definition, NoInfer<Status>>,
 >(
@@ -250,7 +242,7 @@ type ApprovalResponder<Definition extends EndpointDefinition, Policy extends Any
 
 type ApprovalBoundReturn<
   Definition extends EndpointDefinition,
-  Policy extends AnyExplicitPolicy,
+  Policy extends PolicyWithApproval,
   Status extends number,
   Body,
 > = Status extends ErrorStatus | OptionalApprovalStatus<NormalizeResponses<Definition>>
@@ -259,7 +251,7 @@ type ApprovalBoundReturn<
 
 type AuthorizationHandlerReturn<
   Definition extends EndpointDefinition,
-  Policy extends AnyExplicitPolicy,
+  Policy extends PolicyWithApproval,
 > =
   HasEndpointResponses<Definition> extends true
     ? {
@@ -273,13 +265,13 @@ type AuthorizationHandlerReturn<
     : AuthorizedResponse<Policy['id'], number, unknown> | StatusResponse<ErrorStatus, unknown>
 
 export type EndpointRouteResponder<Definition extends EndpointDefinition> = Definition extends {
-  authorization: { explicit: infer Policy extends AnyExplicitPolicy }
+  authorization: infer Policy extends PolicyWithApproval
 }
   ? ApprovalResponder<Definition, Policy>
   : EndpointResponder<Definition>
 
 export type EndpointRouteHandlerReturn<Definition extends EndpointDefinition> = Definition extends {
-  authorization: { explicit: infer Policy extends AnyExplicitPolicy }
+  authorization: infer Policy extends PolicyWithApproval
 }
   ? AuthorizationHandlerReturn<Definition, Policy>
   : HandlerReturn<Definition>
@@ -296,10 +288,10 @@ export function optionalApprovalStatuses(definition: EndpointDefinition): number
       response.approval !== 'optional' ||
       !definition.authorization ||
       definition.authorization === 'public' ||
-      !definition.authorization.explicit
+      !definition.authorization.approve
     ) {
       throw new TypeError(
-        `Response ${key}: approval can only be 'optional' on a declared 301, 302, 303, 307 or 308 body response with an explicit policy.`,
+        `Response ${key}: approval can only be 'optional' on a declared 301, 302, 303, 307 or 308 body response with an approval policy.`,
       )
     }
     optional.push(status)
@@ -311,40 +303,14 @@ export function normalizeEndpointAuthorization(
   authorization: EndpointAuthorization | undefined,
 ): EndpointAuthorization | undefined {
   if (authorization === undefined || authorization === 'public') return authorization
-  if (!authorization || typeof authorization !== 'object' || Array.isArray(authorization)) {
+  if (authorization?.[policyBrand] !== authorization)
     throw new TypeError(
-      'Endpoint authorization must be "public" or declare an automatic or explicit policy.',
+      'Endpoint authorization must be "public" or a policy returned by definePolicy',
     )
-  }
-  const unknown = Object.keys(authorization).find(
-    (key) => key !== 'automatic' && key !== 'explicit',
-  )
-  if (unknown !== undefined) {
-    throw new TypeError(`Unknown endpoint authorization option "${unknown}".`)
-  }
-  const { automatic, explicit } = authorization
-  const policies = { automatic, explicit }
-  for (const kind of ['automatic', 'explicit'] as const) {
-    const policy = policies[kind]
-    if (policy === undefined) continue
-    if (
-      !policy ||
-      policy.kind !== kind ||
-      typeof policy.id !== 'string' ||
-      !policy.id.trim() ||
-      typeof policy.evaluate !== 'function'
-    ) {
-      throw new TypeError(
-        `Endpoint authorization.${kind} must be a ${kind} policy with an ID and evaluator.`,
-      )
-    }
-  }
-  if (explicit) return Object.freeze({ automatic, explicit })
-  if (automatic) return Object.freeze({ automatic })
-  throw new TypeError('Endpoint authorization must declare an automatic or explicit policy.')
+  return authorization
 }
 
-function deny(): never {
+function rejectAuthorization(): never {
   throw createRuntimeError({ statusCode: 403, statusMessage: 'Forbidden' })
 }
 
@@ -365,25 +331,24 @@ export async function prepareAuthorization(
   request: AuthorizationRequest,
   optionalStatuses: readonly number[],
 ) {
-  const automatic = authorization.automatic
-  let authorizationContext: unknown
-  if (automatic) {
-    const decision = await automatic.evaluate(request)
-    if (decision?.allow !== true) deny()
-    authorizationContext = decision.value
-  }
-  const explicit = authorization.explicit as
-    | ExplicitPolicy<string, unknown, unknown, unknown>
-    | undefined
-  if (!explicit) return { fields: { authorizationContext } }
+  // Only guard dependencies are needed before replay. An approval-only policy
+  // may resolve its providers lazily at the transaction's authorization point.
+  const resolve = () => authorization.resolveContext(request.event)
+  const context = authorization.guard ? await resolve() : undefined
+  if (authorization.guard && (await authorization.guard({ ...request, context } as never)) !== true)
+    rejectAuthorization()
+  if (!authorization.approve) return { fields: {} }
 
+  const approve = authorization.approve
   const approvals = new WeakSet<object>()
   const responses = new WeakSet<object>()
-  const boundRequest = Object.freeze({ ...request, authorizationContext })
-
-  const authorize = async (input: unknown) => {
-    const decision = await explicit.evaluate(boundRequest, input)
-    if (decision?.allow !== true) deny()
+  const authorize = async (input?: unknown) => {
+    const decision = await approve({
+      ...request,
+      context: context ?? (await resolve()),
+      input,
+    } as never)
+    if (decision?.allow !== true) rejectAuthorization()
     const approval = makeApproval(decision.value)
     approvals.add(approval)
     return approval
@@ -411,7 +376,7 @@ export async function prepareAuthorization(
   }
 
   return {
-    fields: { authorizationContext, authorize, respond },
+    fields: { authorize, respond },
     assertHandlerResponse: (result: StatusResponse<number, unknown>, status: number) => {
       if (!responses.has(result) && !approvalOptional(status))
         throwAuthorizationContractError(
@@ -443,7 +408,7 @@ export function assertSupportedResponseBody(body: unknown): void {
 }
 
 export function assertAuthorizedReplay(allowed: boolean): void {
-  if (!allowed) deny()
+  if (!allowed) rejectAuthorization()
 }
 
 export function throwAuthorizationFailure(error: unknown): never {

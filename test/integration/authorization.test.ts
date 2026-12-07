@@ -25,14 +25,21 @@ if (process.env.NUXT_ENDPOINTS_E2E === '1') {
       await expect(allowed.json()).resolves.toEqual({ id: 1 })
       expect((await post(2)).status).toBe(403)
 
+      const missing = await fetch('/api/resources', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-no-tenant': '1' },
+        body: JSON.stringify({ id: 1 }),
+      })
+      expect(missing.status).toBe(409)
+      await expect(missing.json()).resolves.toEqual({ message: 'Missing tenant' })
       const schema = await $fetch('/_endpoints/schema')
       expect(schema).toMatchObject({
         paths: {
           '/api/resources': {
             get: { security: [], 'x-ne-authorization': 'public' },
             post: {
-              'x-ne-authorization': { explicit: 'resource:read' },
-              responses: { 403: expect.any(Object) },
+              'x-ne-authorization': 'resource:read',
+              responses: { 403: expect.any(Object), 409: expect.any(Object) },
             },
           },
         },

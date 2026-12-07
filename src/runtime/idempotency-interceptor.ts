@@ -190,7 +190,11 @@ export function createIdempotencyInterceptor<DEFINITION extends EndpointDefiniti
         }
     const fingerprint = await createIdempotencyFingerprint(
       projection,
-      policies && [policies.automatic?.id ?? null, policies.explicit?.id ?? null],
+      policies && {
+        id: policies.id,
+        guard: Boolean(policies.guard),
+        approve: Boolean(policies.approve),
+      },
     )
     const storageKey = await createIdempotencyStorageKey({
       method: routeIdentity.method,
@@ -207,7 +211,7 @@ export function createIdempotencyInterceptor<DEFINITION extends EndpointDefiniti
     })
 
     if (claim.outcome === 'completed') {
-      if (policies?.explicit) {
+      if (policies?.approve) {
         const replay = routeOptions?.replayAuthorization
         assertAuthorizedReplay(
           replay === 'allow' ||

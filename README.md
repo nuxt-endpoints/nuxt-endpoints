@@ -9,7 +9,7 @@ Validate Nuxt server requests, type responses by HTTP status, and generate OpenA
 
 [Documentation](https://nuxt-endpoints.github.io/nuxt-endpoints/) · [Type playground](https://nuxt-endpoints.github.io/nuxt-endpoints/playground)
 
-[Authorization policies](https://nuxt-endpoints.github.io/nuxt-endpoints/docs/authorization) can check access before the handler runs and require a request-bound approval for a successful response.
+[Authorization policies](https://nuxt-endpoints.github.io/nuxt-endpoints/docs/authorization) declare a `guard` before the handler and an `approve` decision for resource-specific operations. Policies and handlers can share typed, request-scoped middleware values.
 
 ## Quick start
 

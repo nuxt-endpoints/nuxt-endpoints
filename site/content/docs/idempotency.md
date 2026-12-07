@@ -112,8 +112,8 @@ operations whose stored responses contain no caller-specific secrets. For an
 anonymous operation with caller-specific data, derive scope from a
 server-trusted anonymous session identifier instead.
 
-Endpoints with automatic or explicit policies require a principal-scoped
-resolver. Automatic authorization runs before replay, and explicit endpoints
+Endpoints with authorization policies require a principal-scoped
+resolver. The policy guard runs before replay, and endpoints declaring `approve`
 can configure a [replay permission check](/docs/authorization#idempotency).
 
 ### Authenticated endpoints

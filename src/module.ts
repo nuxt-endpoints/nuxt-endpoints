@@ -31,12 +31,9 @@ import type { ContractModuleLoaders } from './discovery'
 import { collectNitroRouteHandlers } from './nitro-route-handlers'
 import type { NitroRouteHandlerDescriptor, NitroRouteHandlerSource } from './nitro-route-handlers'
 import { idempotencyMetadataWithoutRuntimeMessage } from './runtime/endpoint'
+import { defineEndpointMiddleware } from './runtime/endpoint-middleware'
 import { defineEndpoint } from './runtime/route-handler'
-import {
-  defineAutomaticPolicy,
-  defineExplicitPolicy,
-  normalizeEndpointAuthorization,
-} from './runtime/authorization'
+import { definePolicy, allow, deny, normalizeEndpointAuthorization } from './runtime/authorization'
 import { idempotencyRuntimeOptionKeys } from './runtime/idempotency'
 import { isMediaResponseContract } from './runtime/response'
 import { findFormBodyMember } from './runtime/body-media-type'
@@ -89,8 +86,10 @@ const idempotencyPolicyExtensions = ['.ts', '.mts', '.js', '.mjs']
 // modules, where Nuxt auto-imports do not exist.
 const discoveryEvaluatedServerHelpers = [
   { name: 'defineEndpoint', value: defineEndpoint },
-  { name: 'defineAutomaticPolicy', value: defineAutomaticPolicy },
-  { name: 'defineExplicitPolicy', value: defineExplicitPolicy },
+  { name: 'definePolicy', value: definePolicy },
+  { name: 'allow', value: allow },
+  { name: 'deny', value: deny },
+  { name: 'defineEndpointMiddleware', value: defineEndpointMiddleware },
 ] as const
 
 export type EndpointsOpenApiModuleOptions = {
