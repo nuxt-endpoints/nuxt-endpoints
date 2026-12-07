@@ -273,4 +273,6 @@ before recording the response. Use the downstream service's own idempotency
 key, a transactional outbox, or domain-level deduplication when that boundary
 matters.
 
+A configured `replayAuthorization` callback runs on every matching completed replay, including public endpoints. Returning false sends 403 and leaves the stored record intact.
+
 If the authorization policy fingerprint changes while a key is retained, retries receive 422. Verify the original operation’s outcome before issuing a new key.

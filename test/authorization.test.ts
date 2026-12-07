@@ -115,6 +115,11 @@ describe('endpoint authorization', () => {
     const handler = vi.fn(() => {
       throw new Error('unreachable')
     })
+    app.use(
+      eventHandler((event) => {
+        event.node.res.setHeader('Vary', 'Accept-Language, accept')
+      }),
+    )
     app.use(status)
     app.use(tenant)
     app.use(
@@ -135,7 +140,10 @@ describe('endpoint authorization', () => {
     expect(load).not.toHaveBeenCalled()
     const missing = await request({ authorization: 'alice' })
     expect(missing.status).toBe(409)
-    expect(missing.headers.get('vary')).toContain('Accept')
+    expect(missing.headers.get('vary')?.toLowerCase().split(/,\s*/).sort()).toEqual([
+      'accept',
+      'accept-language',
+    ])
     const text = await request({ authorization: 'alice', 'x-text': '1' })
     expect(text.status).toBe(404)
     expect(await text.json()).toBe('false')
