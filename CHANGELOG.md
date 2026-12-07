@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.17.0](https://github.com/nuxt-endpoints/nuxt-endpoints/compare/v0.16.0...v0.17.0) (2026-12-07)
+
+
+### ⚠ BREAKING CHANGES
+
+* Declare authorization with definePolicy and use guard and approve for entry checks and request-bound approvals.
+
+### Features
+
+* unify authorization policies and add typed middleware context ([#14](https://github.com/nuxt-endpoints/nuxt-endpoints/issues/14)) ([a014cfd](https://github.com/nuxt-endpoints/nuxt-endpoints/commit/a014cfd4de9022d0d3a325720f136df2de4e4c4d))
+
 ## [0.16.0](https://github.com/nuxt-endpoints/nuxt-endpoints/compare/v0.15.1...v0.16.0) (2026-12-03)
 
 
