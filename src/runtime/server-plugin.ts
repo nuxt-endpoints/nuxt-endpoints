@@ -20,6 +20,7 @@ import type {
   EndpointRuntime,
   EndpointRuntimeAttachmentOptions,
 } from './endpoint-runtime'
+import { assertCompatibleProviderResponses } from './endpoint-middleware'
 import { createOpenApiDocument } from './openapi'
 import { setOpenApiDocument } from './openapi-state'
 import { resolveServerRouteResponseMaps, validateServerRouteConfig } from './server-route-config'
@@ -193,15 +194,25 @@ export async function extractEndpoints(
       }
     }
 
+    const serverResponseMaps = resolveServerRouteResponseMaps(
+      serverRouteConfig,
+      definition.route,
+      definition.method,
+    )
+    if (contract.definition.middlewareResponses) {
+      for (const shared of serverResponseMaps) {
+        assertCompatibleProviderResponses(
+          contract.definition.middlewareResponses,
+          shared,
+          definition.method + ' ' + definition.route,
+        )
+      }
+    }
     endpoints.push({
       path: definition.route,
       method: definition.method,
       definition: contract.definition,
-      serverResponseMaps: resolveServerRouteResponseMaps(
-        serverRouteConfig,
-        definition.route,
-        definition.method,
-      ),
+      serverResponseMaps,
     })
   }
 

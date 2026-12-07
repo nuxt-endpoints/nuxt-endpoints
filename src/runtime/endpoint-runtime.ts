@@ -34,7 +34,7 @@ export type EndpointRuntimeRouteMethod = (typeof endpointRuntimeRouteMethods)[nu
 type RouteIdempotencyContext = EndpointIdempotencyContext<EndpointDefinition>
 
 export type EndpointRouteIdempotencyRuntime = {
-  /** Completed requests on explicit endpoints require opt-in or a fresh permission check. */
+  /** Completed requests on endpoints declaring approve require opt-in or a fresh permission check. */
   replayAuthorization?:
     | 'allow'
     | ((

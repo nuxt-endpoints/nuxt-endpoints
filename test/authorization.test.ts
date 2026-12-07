@@ -7,11 +7,13 @@ import {
   createOpenApiDocument,
   createResponse,
   createTestApproval,
-  defineAutomaticPolicy,
+  definePolicy,
+  defineEndpointMiddleware,
   defineEndpoint,
-  defineExplicitPolicy,
+  allow,
+  deny,
 } from '../src/runtime'
-import type { Approval, ExplicitAuthorizationRequest, EndpointDefinition } from '../src/runtime'
+import type { Approval, EndpointDefinition } from '../src/runtime'
 import type { EndpointEventHandler } from '../src/runtime/endpoint'
 import type { EndpointRuntime } from '../src/runtime/endpoint-runtime'
 
@@ -34,9 +36,9 @@ function serve(handler: EventHandler) {
 const allocation = z.object({ owner: z.string(), hours: z.number() })
 type Allocation = z.infer<typeof allocation>
 
-const allocationPolicy = defineExplicitPolicy({
+const allocationPolicy = definePolicy<Allocation>()({
   id: 'allocation:update',
-  evaluate({ event }, draft: Allocation) {
+  approve({ event, input: draft }) {
     return event.context.subject === draft.owner ? { allow: true, value: draft } : { allow: false }
   },
 })
@@ -46,39 +48,133 @@ function saveAllocation(approval: Approval<'allocation:update', Allocation>) {
 }
 
 describe('endpoint authorization', () => {
-  it('evaluates policies declared through prototype getters', async () => {
-    const automatic = defineAutomaticPolicy({
-      id: 'allocation:access',
-      evaluate: ({ event }) => ({ allow: true, value: event.context.subject }),
+  it('resolves shared dependencies once per request across guard, approval and handler', async () => {
+    const load = vi.fn((event: Parameters<EventHandler>[0]) => event.node.req.headers.authorization)
+    const subject = defineEndpointMiddleware({ provide: load })
+    const member = defineEndpointMiddleware({
+      requires: { subject },
+      provide: (_, { subject }) => subject?.toUpperCase(),
     })
-    class Policies {
-      get automatic() {
-        return automatic
-      }
-      get explicit() {
-        return allocationPolicy
-      }
-    }
-
-    const fetch = serve(
+    const policy = definePolicy({
+      id: 'profile:read',
+      requires: { member },
+      guard: ({ context }) => Boolean(context.member),
+      approve: ({ context }) => allow(context.member),
+    })
+    const app = createApp()
+    app.use(member)
+    app.use(subject)
+    app.use(
       defineEndpoint({
-        authorization: new Policies(),
-        async handler({ authorizationContext, authorize, respond }) {
-          const approval = await authorize({ owner: 'alice', hours: 1 })
-          return respond(200, authorizationContext, { approval })
+        authorization: policy,
+        provide: { member },
+        async handler({ endpointContext, authorize, respond }) {
+          const approval = await authorize()
+          return respond(
+            200,
+            { member: endpointContext.member, approved: approval.payload },
+            { approval },
+          )
         },
       }),
     )
-    expect((await fetch({ headers: { authorization: 'test-bob' } })).status).toBe(403)
-    const allowed = await fetch({ headers: { authorization: 'test-alice' } })
-    expect(allowed.status).toBe(200)
-    expect(await allowed.text()).toBe('alice')
+    const fetch = toWebHandler(app)
+    const responses = await Promise.all(
+      ['alice', 'bob'].map((authorization) =>
+        fetch(new Request('http://test/', { headers: { authorization } })),
+      ),
+    )
+    expect(await Promise.all(responses.map((r) => r.json()))).toEqual([
+      { member: 'ALICE', approved: 'ALICE' },
+      { member: 'BOB', approved: 'BOB' },
+    ])
+    expect(load).toHaveBeenCalledTimes(2)
+  })
+
+  it('skips handler-only providers on guard denial and checks provider failures before continuing', async () => {
+    const app = createApp()
+    const load = vi.fn()
+    const status = defineEndpointMiddleware({
+      responses: {
+        409: z.object({ message: z.string() }),
+        404: z.string(),
+        422: z.string().transform(() => {
+          throw createError({ statusCode: 418 })
+        }),
+      },
+      provide(event, _, fail) {
+        load()
+        if (event.node.req.headers['x-text']) return fail(404, 'false')
+        if (event.node.req.headers['x-throws']) return fail(422, 'bad')
+        if (event.node.req.headers['x-invalid']) return fail(409, { message: 0 } as never)
+        return fail(409, { message: 'No active tenant' })
+      },
+    })
+    const dependent = vi.fn(() => 'unused')
+    const tenant = defineEndpointMiddleware({ requires: { status }, provide: dependent })
+    const handler = vi.fn(() => {
+      throw new Error('unreachable')
+    })
+    app.use(
+      eventHandler((event) => {
+        event.node.res.setHeader('Vary', 'Accept-Language, accept')
+      }),
+    )
+    app.use(status)
+    app.use(tenant)
+    app.use(
+      defineEndpoint({
+        authorization: definePolicy({
+          id: 'tenant:access',
+          guard: ({ event }) => Boolean(event.node.req.headers.authorization),
+        }),
+        provide: { tenant },
+        responses: { 200: { media: ['text/csv', 'application/json'] } },
+        handler,
+      }),
+    )
+    const fetch = toWebHandler(app)
+    const request = (headers: Record<string, string>) =>
+      fetch(new Request('http://test/', { headers }))
+    expect((await request({})).status).toBe(403)
+    expect(load).not.toHaveBeenCalled()
+    const missing = await request({ authorization: 'alice' })
+    expect(missing.status).toBe(409)
+    expect(missing.headers.get('vary')?.toLowerCase().split(/,\s*/).sort()).toEqual([
+      'accept',
+      'accept-language',
+    ])
+    const text = await request({ authorization: 'alice', 'x-text': '1' })
+    expect(text.status).toBe(404)
+    expect(await text.json()).toBe('false')
+    expect((await request({ authorization: 'alice', 'x-throws': '1' })).status).toBe(500)
+    expect(await missing.json()).toEqual({ message: 'No active tenant' })
+    expect((await request({ authorization: 'alice', 'x-invalid': '1' })).status).toBe(500)
+    expect(dependent).not.toHaveBeenCalled()
+    expect(handler).not.toHaveBeenCalled()
+  })
+
+  it('rejects missing registrations and incompatible failures', async () => {
+    const tenant = defineEndpointMiddleware({ responses: { 404: z.string() }, provide: () => 1 })
+    const handler = vi.fn(() => true)
+    const route = defineEndpoint({ provide: { tenant }, handler })
+    expect((await serve(route)()).status).toBe(500)
+    expect(handler).not.toHaveBeenCalled()
+    expect(() =>
+      defineEndpoint({
+        provide: { tenant },
+        responses: { 404: z.number() },
+        handler: () => {
+          throw new Error()
+        },
+      }),
+    ).toThrow(/Conflicting middleware/)
   })
 
   it('sends an approved 204 with no body and preserves its headers', async () => {
     const fetch = serve(
       defineEndpoint({
-        authorization: { explicit: allocationPolicy },
+        authorization: allocationPolicy,
         responses: { 204: z.undefined() },
         async handler({ authorize, respond }) {
           const approval = await authorize({ owner: 'alice', hours: 1 })
@@ -95,7 +191,7 @@ describe('endpoint authorization', () => {
   it('treats approval in an error body as application data', async () => {
     const fetch = serve(
       defineEndpoint({
-        authorization: { explicit: allocationPolicy },
+        authorization: allocationPolicy,
         responses: { 404: z.object({ approval: z.string() }) },
         handler: ({ respond }) => respond(404, { approval: 'pending' }),
       }),
@@ -107,7 +203,7 @@ describe('endpoint authorization', () => {
 
   it('waives approval only for the annotated redirect status', async () => {
     const route = defineEndpoint({
-      authorization: { explicit: allocationPolicy },
+      authorization: allocationPolicy,
       responses: { 200: z.null(), 302: z.null(), 303: { body: z.null(), approval: 'optional' } },
       handler({ respond, node }) {
         const target = node.req.headers['x-test-mode']
@@ -133,8 +229,8 @@ describe('endpoint authorization', () => {
     const optional = { body: z.null(), approval: 'optional' }
     for (const [authorization, status] of [
       ['public', 303],
-      [{ explicit: allocationPolicy }, 200],
-      [{ explicit: allocationPolicy }, 304],
+      [allocationPolicy, 200],
+      [allocationPolicy, 304],
     ] as const) {
       expect(() =>
         defineEndpoint({
@@ -146,32 +242,24 @@ describe('endpoint authorization', () => {
     }
   })
 
-  it('checks automatic authorization, then evaluates explicit authorization once inside the transaction', async () => {
+  it('runs the guard, then evaluates approval once inside the transaction', async () => {
     const steps: string[] = []
-    const automatic = defineAutomaticPolicy({
-      id: 'allocation:write',
-      evaluate({ event }) {
-        steps.push('automatic')
-        return event.context.subject === 'alice'
-          ? { allow: true, value: { owner: 'alice' } }
-          : { allow: false }
-      },
-    })
-    const explicit = defineExplicitPolicy({
+    const policy = definePolicy<{ current: Allocation; hours: number }>()({
       id: 'allocation:update',
-      evaluate(
-        { authorizationContext }: ExplicitAuthorizationRequest<{ owner: string }>,
-        { current, hours }: { current: Allocation; hours: number },
-      ) {
-        steps.push('explicit')
-        return current.owner === authorizationContext.owner
-          ? { allow: true, value: { owner: current.owner, hours } }
-          : { allow: false }
+      guard({ event }) {
+        steps.push('guard')
+        return event.context.subject === 'alice'
+      },
+      approve({ event, input: { current, hours } }) {
+        steps.push('approve')
+        return current.owner === event.context.subject
+          ? allow({ owner: current.owner, hours })
+          : deny()
       },
     })
     const fetch = serve(
       defineEndpoint({
-        authorization: { automatic, explicit },
+        authorization: policy,
         validate: { body: z.object({ hours: z.number(), owner: z.string() }) },
         responses: { 200: allocation },
         async handler({ validated, authorize, respond }) {
@@ -204,13 +292,13 @@ describe('endpoint authorization', () => {
       })
 
     expect((await request('test-bob', 'alice')).status).toBe(403)
-    expect(steps.splice(0)).toEqual(['automatic'])
+    expect(steps.splice(0)).toEqual(['guard'])
     expect((await request('test-alice', 'bob')).status).toBe(403)
-    expect(steps.splice(0)).toEqual(['automatic', 'prepare', 'begin', 'lock', 'explicit', 'end'])
+    expect(steps.splice(0)).toEqual(['guard', 'prepare', 'begin', 'lock', 'approve', 'end'])
     const response = await request('test-alice', 'alice')
     expect(response.status).toBe(200)
     await expect(response.json()).resolves.toEqual({ owner: 'alice', hours: 4 })
-    expect(steps).toEqual(['automatic', 'prepare', 'begin', 'lock', 'explicit', 'save', 'end'])
+    expect(steps).toEqual(['guard', 'prepare', 'begin', 'lock', 'approve', 'save', 'end'])
   })
 
   it('rejects approvals and responses from earlier requests, lookalikes and test approvals', async () => {
@@ -222,7 +310,7 @@ describe('endpoint authorization', () => {
     let previousResponse: unknown
     const fetch = serve(
       defineEndpoint({
-        authorization: { explicit: allocationPolicy },
+        authorization: allocationPolicy,
         responses: { 200: allocation },
         async handler({ authorize, respond, node }) {
           const mode = node.req.headers['x-test-mode']
@@ -251,7 +339,7 @@ describe('endpoint authorization', () => {
   it('rejects unapproved values at runtime and allows declared errors', async () => {
     const fetch = serve(
       defineEndpoint({
-        authorization: { explicit: allocationPolicy },
+        authorization: allocationPolicy,
         responses: { 200: allocation, 404: z.object({ message: z.string() }) },
         handler(event) {
           const mode = event.node.req.headers['x-test-mode']
@@ -293,7 +381,7 @@ describe('endpoint authorization', () => {
 
   it('does not let a runtime wrapper return an unapproved success', async () => {
     const route = defineEndpoint({
-      authorization: { explicit: allocationPolicy },
+      authorization: allocationPolicy,
       handler: () => createResponse(404, { message: 'Missing' }),
     })
     const runtime = route as unknown as RuntimeHandler
@@ -314,16 +402,15 @@ describe('endpoint authorization', () => {
     }
     const validate = { body: z.object({ hours: z.number() }) }
     const legacy = defineEndpoint({ idempotency: true, validate, handler: () => ({ saved: true }) })
-    const automatic = defineAutomaticPolicy({
+    const policy = definePolicy({
       id: 'allocation:write',
-      evaluate: ({ event }) =>
-        event.context.subject ? { allow: true, value: undefined } : { allow: false },
+      guard: ({ event }) => Boolean(event.context.subject),
     })
     const handler = vi.fn(() => ({ saved: true }))
     const protectedRoute = defineEndpoint({
       idempotency: true,
       validate,
-      authorization: { automatic },
+      authorization: policy,
       handler,
     })
     for (const route of [legacy, protectedRoute]) {
@@ -345,33 +432,35 @@ describe('endpoint authorization', () => {
     const conflict = await serve(protectedRoute)(init)
     expect(conflict.status).toBe(422)
     expect(handler).not.toHaveBeenCalled()
+
+    const fresh = { ...init, headers: { ...init.headers, 'idempotency-key': 'fresh' } }
+    const fetch = serve(protectedRoute)
+    expect((await fetch(fresh)).status).toBe(200)
+    const replayAuthorization = vi.fn(() => false)
+    const guarded = protectedRoute as unknown as RuntimeHandler
+    guarded.__set_endpoint_runtime__(runtime, { idempotency: { replayAuthorization } })
+    expect((await fetch(fresh)).status).toBe(403)
+    expect(replayAuthorization).toHaveBeenCalledOnce()
+    expect(handler).toHaveBeenCalledOnce()
   })
 
   it('checks the current caller before replay and isolates idempotency keys by subject', async () => {
     const allowed = new Set(['alice', 'bob'])
     const storage = createMemoryIdempotencyStorage()
     const claim = vi.spyOn(storage, 'claim')
-    const automatic = defineAutomaticPolicy({
-      id: 'allocation:write',
-      evaluate({ event }) {
-        const owner = event.context.subject
-        return typeof owner === 'string' && allowed.has(owner)
-          ? { allow: true, value: { owner } }
-          : { allow: false }
-      },
-    })
-    const evaluate = vi.fn((draft: Allocation) => ({ allow: true as const, value: draft }))
-    const explicit = defineExplicitPolicy({
+    const evaluate = vi.fn((draft: Allocation) => allow(draft))
+    const policy = definePolicy<Allocation>()({
       id: 'allocation:update',
-      evaluate: (_, draft: Allocation) => evaluate(draft),
+      guard: ({ event }) => allowed.has(event.context.subject),
+      approve: ({ input }) => evaluate(input),
     })
     const route = defineEndpoint({
-      authorization: { automatic, explicit },
+      authorization: policy,
       idempotency: true,
       validate: { body: z.object({ hours: z.number() }) },
       responses: { 200: allocation },
-      async handler({ authorizationContext, validated, authorize, respond }) {
-        const approval = await authorize({ ...validated.body, owner: authorizationContext.owner })
+      async handler({ context, validated, authorize, respond }) {
+        const approval = await authorize({ ...validated.body, owner: context.subject })
         return respond(200, saveAllocation(approval), { approval })
       },
     })
@@ -443,9 +532,10 @@ describe('endpoint authorization', () => {
 
 describe('authorization OpenAPI output', () => {
   it('preserves AND, OR, error schemas and public overrides', () => {
-    const automatic = defineAutomaticPolicy({
-      id: 'allocation:write',
+    const policy = definePolicy({
+      id: 'allocation:update',
       openApi: {
+        description: 'Open allocations only.',
         http: {
           securitySchemes: {
             oauth: {
@@ -454,18 +544,16 @@ describe('authorization OpenAPI output', () => {
             },
             key: { type: 'apiKey', in: 'header', name: 'X-Key' },
           },
-          security: [{ oauth: ['write'] }, { key: [] }],
+          security: [
+            { oauth: ['write', 'allocation'], tenant: [] },
+            { oauth: ['write'], admin: [] },
+            { key: [], oauth: ['allocation'], tenant: [] },
+            { key: [], admin: [] },
+          ],
         },
       },
-      evaluate: () => ({ allow: true, value: undefined }),
-    })
-    const explicit = defineExplicitPolicy({
-      id: 'allocation:update',
-      openApi: {
-        description: 'Open allocations only.',
-        http: { security: [{ oauth: ['allocation'], tenant: [] }, { admin: [] }] },
-      },
-      evaluate: () => ({ allow: true, value: { privateInternalEvidence: true } }),
+      guard: () => true,
+      approve: () => allow({ privateInternalEvidence: true }),
     })
     const routes = [
       {
@@ -473,7 +561,7 @@ describe('authorization OpenAPI output', () => {
         method: 'post',
         definition: {
           description: 'Update an allocation.',
-          authorization: { automatic, explicit },
+          authorization: policy,
           responses: {
             200: allocation,
             403: {
@@ -481,6 +569,17 @@ describe('authorization OpenAPI output', () => {
               body: z.object({ message: z.string() }),
             },
           },
+        },
+      },
+      {
+        path: '/inherited',
+        method: 'get',
+        definition: {
+          authorization: definePolicy({
+            id: 'check',
+            guard: () => true,
+            openApi: { http: { security: [] } },
+          }),
         },
       },
       { path: '/status', method: 'get', definition: { authorization: 'public' as const } },
@@ -519,10 +618,8 @@ describe('authorization OpenAPI output', () => {
         expect.any(Object),
       ],
     })
-    expect(operation['x-ne-authorization']).toEqual({
-      automatic: 'allocation:write',
-      explicit: 'allocation:update',
-    })
+    expect(operation['x-ne-authorization']).toEqual('allocation:update')
+    expect(document.paths['/inherited']!.get).not.toHaveProperty('security')
     expect(document.paths['/status']!.get).toMatchObject({
       security: [],
       'x-ne-authorization': 'public',

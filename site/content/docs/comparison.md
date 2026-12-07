@@ -15,7 +15,7 @@ Nuxt Endpoints supplies those input types from `defineEndpoint({ validate, respo
 
 Hono RPC infers client types from handler responses. Applications can check access in route middleware or in the handler after loading a resource. [Hono RPC](https://hono.dev/docs/guides/rpc) · [Hono middleware](https://hono.dev/docs/guides/middleware).
 
-With Nuxt Endpoints, an explicit policy also constrains the handler's return type. A successful response requires an approval issued during the current request. [Authorization](/docs/authorization).
+With Nuxt Endpoints, a policy with an `approve` callback also constrains the handler's return type. A successful response requires an approval issued during the current request. [Authorization](/docs/authorization).
 
 ## tRPC
 

@@ -136,7 +136,7 @@ type ResponseAtStatus<MAPS, STATUS> = MAPS extends unknown
     : never
   : never
 
-type MergeResponseMaps<MAPS> = {
+export type MergeResponseMaps<MAPS> = {
   [STATUS in ResponseMapKeys<MAPS>]: ResponseAtStatus<MAPS, STATUS>
 }
 

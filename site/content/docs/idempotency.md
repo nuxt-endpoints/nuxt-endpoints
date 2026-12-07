@@ -112,8 +112,8 @@ operations whose stored responses contain no caller-specific secrets. For an
 anonymous operation with caller-specific data, derive scope from a
 server-trusted anonymous session identifier instead.
 
-Endpoints with automatic or explicit policies require a principal-scoped
-resolver. Automatic authorization runs before replay, and explicit endpoints
+Endpoints with authorization policies require a principal-scoped
+resolver. The policy guard runs before replay, and endpoints declaring `approve`
 can configure a [replay permission check](/docs/authorization#idempotency).
 
 ### Authenticated endpoints
@@ -272,3 +272,7 @@ once external effects. A process can complete an external effect and crash
 before recording the response. Use the downstream service's own idempotency
 key, a transactional outbox, or domain-level deduplication when that boundary
 matters.
+
+A configured `replayAuthorization` callback runs on every matching completed replay, including public endpoints. Returning false sends 403 and leaves the stored record intact.
+
+If the authorization policy fingerprint changes while a key is retained, retries receive 422. Verify the original operation’s outcome before issuing a new key.

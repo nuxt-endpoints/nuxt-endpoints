@@ -1,3 +1,4 @@
+import { ProviderFailure } from './endpoint-middleware'
 import {
   throwAuthorizationContractError,
   assertSupportedResponseBody,
@@ -422,12 +423,30 @@ export class DefinedEndpoint<const DEFINITION extends EndpointDefinition> {
       >
     }
     const eventHandler = defineRuntimeHandler(
-      policies
+      policies || this.definition.middlewareResponses
         ? async (event) => {
             try {
               return await handle(event)
             } catch (error) {
-              return throwAuthorizationFailure(error)
+              if (
+                error instanceof ProviderFailure &&
+                this.definition.middlewareResponses?.[error.status] &&
+                isErrorStatus(error.status)
+              ) {
+                assertSupportedResponseBody(error.body)
+                const body = JSON.stringify(error.body)
+                if (body === undefined) throw new TypeError('Provider failure requires a JSON body')
+                return applyEndpointResponse(event, {
+                  status: error.status,
+                  body,
+                  headers: withVaryOnAccept(this.negotiates, {
+                    'content-type': 'application/json',
+                  }),
+                  explicitStatus: true,
+                }) as EndpointHandlerSuccessBody<DEFINITION, unknown>
+              }
+              if (policies) return throwAuthorizationFailure(error)
+              throw error
             }
           }
         : handle,
@@ -489,7 +508,7 @@ export class DefinedEndpoint<const DEFINITION extends EndpointDefinition> {
 
     if (assertHandlerResponse)
       throwAuthorizationContractError(
-        'An explicit policy requires the handler to return a responder result.',
+        'An approval policy requires the handler to return a responder result.',
       )
     await this.validateResponse(200, result, responseValidation)
     const headers = this.withResponseHeaders(200, negotiated, undefined)

@@ -30,6 +30,7 @@ vi.mock('h3', () => {
     getHeaders: (event: H3Event) => event.node.req.headers,
     getQuery: (event: H3Event) => event.context.query || {},
     readBody: async (event: H3Event) => event.context.body || {},
+    getResponseHeader: () => undefined,
     setHeaders,
     setResponseStatus,
     toWebRequest: () => new Request('http://localhost/test'),
