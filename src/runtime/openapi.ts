@@ -155,11 +155,13 @@ export function createOpenApiDocument(
     const security =
       authorization === 'public'
         ? []
-        : metadata?.http?.security?.map((requirement) =>
-            Object.fromEntries(
-              Object.entries(requirement).map(([scheme, scopes]) => [scheme, [...scopes]]),
-            ),
-          )
+        : metadata?.http?.security?.length
+          ? metadata.http.security.map((requirement) =>
+              Object.fromEntries(
+                Object.entries(requirement).map(([scheme, scopes]) => [scheme, [...scopes]]),
+              ),
+            )
+          : undefined
     if (metadata?.http?.securitySchemes)
       securitySchemes = { ...securitySchemes, ...metadata.http.securitySchemes }
 

@@ -116,8 +116,11 @@ export function defineEndpointMiddleware<
                 rejection === error &&
                 Object.hasOwn(ownResponses, rejection.status)
               ) {
-                const result = await parseValidator(ownResponses[rejection.status]!, rejection.body)
-                if (result.success) throw new ProviderFailure(rejection.status, result.value)
+                const result = await parseValidator(
+                  ownResponses[rejection.status]!,
+                  rejection.body,
+                ).catch(() => undefined)
+                if (result?.success) throw new ProviderFailure(rejection.status, result.value)
               }
               throw createRuntimeError({
                 statusCode: 500,

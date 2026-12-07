@@ -95,16 +95,26 @@ describe('endpoint authorization', () => {
     const app = createApp()
     const load = vi.fn()
     const status = defineEndpointMiddleware({
-      responses: { 409: z.object({ message: z.string() }) },
+      responses: {
+        409: z.object({ message: z.string() }),
+        404: z.string(),
+        422: z.string().transform(() => {
+          throw createError({ statusCode: 418 })
+        }),
+      },
       provide(event, _, fail) {
         load()
+        if (event.node.req.headers['x-text']) return fail(404, 'false')
+        if (event.node.req.headers['x-throws']) return fail(422, 'bad')
         if (event.node.req.headers['x-invalid']) return fail(409, { message: 0 } as never)
         return fail(409, { message: 'No active tenant' })
       },
     })
     const dependent = vi.fn(() => 'unused')
     const tenant = defineEndpointMiddleware({ requires: { status }, provide: dependent })
-    const handler = vi.fn(() => 'unreachable')
+    const handler = vi.fn(() => {
+      throw new Error('unreachable')
+    })
     app.use(status)
     app.use(tenant)
     app.use(
@@ -114,6 +124,7 @@ describe('endpoint authorization', () => {
           guard: ({ event }) => Boolean(event.node.req.headers.authorization),
         }),
         provide: { tenant },
+        responses: { 200: { media: ['text/csv', 'application/json'] } },
         handler,
       }),
     )
@@ -124,6 +135,11 @@ describe('endpoint authorization', () => {
     expect(load).not.toHaveBeenCalled()
     const missing = await request({ authorization: 'alice' })
     expect(missing.status).toBe(409)
+    expect(missing.headers.get('vary')).toContain('Accept')
+    const text = await request({ authorization: 'alice', 'x-text': '1' })
+    expect(text.status).toBe(404)
+    expect(await text.json()).toBe('false')
+    expect((await request({ authorization: 'alice', 'x-throws': '1' })).status).toBe(500)
     expect(await missing.json()).toEqual({ message: 'No active tenant' })
     expect((await request({ authorization: 'alice', 'x-invalid': '1' })).status).toBe(500)
     expect(dependent).not.toHaveBeenCalled()
@@ -408,6 +424,16 @@ describe('endpoint authorization', () => {
     const conflict = await serve(protectedRoute)(init)
     expect(conflict.status).toBe(422)
     expect(handler).not.toHaveBeenCalled()
+
+    const fresh = { ...init, headers: { ...init.headers, 'idempotency-key': 'fresh' } }
+    const fetch = serve(protectedRoute)
+    expect((await fetch(fresh)).status).toBe(200)
+    const replayAuthorization = vi.fn(() => false)
+    const guarded = protectedRoute as unknown as RuntimeHandler
+    guarded.__set_endpoint_runtime__(runtime, { idempotency: { replayAuthorization } })
+    expect((await fetch(fresh)).status).toBe(403)
+    expect(replayAuthorization).toHaveBeenCalledOnce()
+    expect(handler).toHaveBeenCalledOnce()
   })
 
   it('checks the current caller before replay and isolates idempotency keys by subject', async () => {
@@ -537,6 +563,17 @@ describe('authorization OpenAPI output', () => {
           },
         },
       },
+      {
+        path: '/inherited',
+        method: 'get',
+        definition: {
+          authorization: definePolicy({
+            id: 'check',
+            guard: () => true,
+            openApi: { http: { security: [] } },
+          }),
+        },
+      },
       { path: '/status', method: 'get', definition: { authorization: 'public' as const } },
     ]
     const document = createOpenApiDocument(routes, {
@@ -574,6 +611,7 @@ describe('authorization OpenAPI output', () => {
       ],
     })
     expect(operation['x-ne-authorization']).toEqual('allocation:update')
+    expect(document.paths['/inherited']!.get).not.toHaveProperty('security')
     expect(document.paths['/status']!.get).toMatchObject({
       security: [],
       'x-ne-authorization': 'public',

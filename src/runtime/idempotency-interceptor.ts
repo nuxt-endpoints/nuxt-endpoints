@@ -211,12 +211,11 @@ export function createIdempotencyInterceptor<DEFINITION extends EndpointDefiniti
     })
 
     if (claim.outcome === 'completed') {
-      if (policies?.approve) {
-        const replay = routeOptions?.replayAuthorization
-        assertAuthorizedReplay(
-          replay === 'allow' ||
-            (typeof replay === 'function' && (await replay(context, claim.response)) === true),
-        )
+      const replay = routeOptions?.replayAuthorization
+      if (typeof replay === 'function') {
+        assertAuthorizedReplay((await replay(context, claim.response)) === true)
+      } else if (policies?.approve) {
+        assertAuthorizedReplay(replay === 'allow')
       }
       return toReplayResponse(claim.response)
     }

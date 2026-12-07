@@ -434,10 +434,14 @@ export class DefinedEndpoint<const DEFINITION extends EndpointDefinition> {
                 isErrorStatus(error.status)
               ) {
                 assertSupportedResponseBody(error.body)
+                const body = JSON.stringify(error.body)
+                if (body === undefined) throw new TypeError('Provider failure requires a JSON body')
                 return applyEndpointResponse(event, {
                   status: error.status,
-                  body: error.body,
-                  headers: { 'content-type': 'application/json' },
+                  body,
+                  headers: withVaryOnAccept(this.negotiates, {
+                    'content-type': 'application/json',
+                  }),
                   explicitStatus: true,
                 }) as EndpointHandlerSuccessBody<DEFINITION, unknown>
               }
