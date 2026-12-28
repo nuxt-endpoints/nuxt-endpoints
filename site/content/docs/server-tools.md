@@ -25,6 +25,12 @@ Invocation sends a fresh request through the local Nitro app. The destination ru
 
 This API supports JSON endpoints, scalar path parameters and flat query values including repeated fields. A parameter that would select a more specific route is rejected. Use an ordinary server adapter route for these imports. Endpoint modules themselves are evaluated outside Nitro during discovery.
 
+### Route conflicts
+
+If both `/api/users/:id` and `/api/users/me` exist, calling the first with `id: 'me'` rejects with `error.code === 'ENDPOINT_ROUTE_CONFLICT'`. Call the fixed endpoint explicitly if you intend to use it. The server error identifies the requested template and, when available, the competing route. Catch this error in your adapter to avoid an unhandled HTTP 500. Ordinary HTTP requests keep Nitro's usual routing.
+
+Nitro 3 checks the route selected by H3 in middleware. Nitro 2 checks the discovered routes with H3's router before dispatch and rejects ambiguous method fallbacks. Keep internal calls outside proxy and redirect prefixes. Those rules can run before middleware.
+
 ## MCP tools
 
 The adapter works with an explicit list of tools. This example uses the low-level server in version 1 of `@modelcontextprotocol/sdk`. Install the SDK in the host app. The module has no dependency on it.

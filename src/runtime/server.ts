@@ -8,7 +8,8 @@ import type {
 } from './contract'
 import { isBodyMediaTypeMap } from './body-media-type'
 import { replacePathParams } from './path-template'
-import { runtimeServerFetch, type RuntimeApp } from './platform/server-fetch'
+import type { RuntimeApp } from './platform/server-fetch'
+import { createInvocationFetch, type Route } from './platform/invocation'
 import { isJsonMediaType, isMediaResponseContract } from './response'
 
 type Definition<R, P extends keyof R, M extends keyof R[P]> = EndpointRouteMapEntry<
@@ -53,7 +54,6 @@ type Entry = {
   definition: EndpointDefinition
   serverResponseMaps: readonly EndpointResponsesContract[]
 }
-type Route = { route: string; method?: string }
 type Invocation = {
   params?: unknown
   query?: unknown
@@ -62,15 +62,21 @@ type Invocation = {
   signal?: AbortSignal
   idempotencyKey?: string | true
 }
-let state: { app: RuntimeApp; entries: Map<string, Entry>; routes: readonly Route[] } | undefined
+let state:
+  | { fetch: ReturnType<typeof createInvocationFetch>; entries: Map<string, Entry> }
+  | undefined
 
-export function installEndpointServer(app: RuntimeApp, entries: Entry[], routes: readonly Route[]) {
+export function installEndpointServer(
+  app: RuntimeApp,
+  entries: Entry[],
+  routes: readonly Route[],
+  forwardingRules: readonly string[] = [],
+) {
   state = {
-    app,
+    fetch: createInvocationFetch(app, routes, forwardingRules),
     entries: new Map(
       entries.map((entry) => [entry.method.toLowerCase() + ' ' + entry.path, entry]),
     ),
-    routes,
   }
 }
 
@@ -78,7 +84,7 @@ function lookup(path: string, method: string) {
   if (!state) throw new Error('Endpoint server has not initialized.')
   const entry = state.entries.get(method.toLowerCase() + ' ' + path)
   if (!entry) throw new Error('Unknown endpoint: ' + method + ' ' + path)
-  return { entry, app: state.app, routes: state.routes }
+  return { entry, fetch: state.fetch }
 }
 
 export function getEndpointContract(path: string, method: string): Contract<EndpointDefinition> {
@@ -111,7 +117,7 @@ function scalar(value: unknown) {
   throw new TypeError('Expected a scalar path or query value.')
 }
 
-function targetPath(path: string, method: string, input: Invocation, routes: readonly Route[]) {
+function targetPath(path: string, input: Invocation) {
   const params = input.params
   const target = replacePathParams(path, (key) => {
     if (!params || typeof params !== 'object' || !Object.hasOwn(params, key))
@@ -123,21 +129,6 @@ function targetPath(path: string, method: string, input: Invocation, routes: rea
   })
   if (!/^\/(?!\/)/.test(target) || new URL(target, 'http://localhost').pathname !== target)
     throw new TypeError('Invalid endpoint path.')
-  // A parameter must never select a more specific route (including a plain Nitro handler).
-  if (target !== path) {
-    const parts = target.split('/').map(decodeURIComponent)
-    const template = path.split('/')
-    for (const route of routes) {
-      if (route.route === path || (route.method && route.method.toLowerCase() !== method)) continue
-      const other = route.route.split('/')
-      if (
-        other.length === parts.length &&
-        other.every((part, i) => part.startsWith(':') || part === parts[i]) &&
-        other.some((part, i) => template[i]?.startsWith(':') && !part.startsWith(':'))
-      )
-        throw new TypeError('Ambiguous endpoint path.')
-    }
-  }
   const query = new URLSearchParams()
   if (input.query !== undefined) {
     if (!input.query || typeof input.query !== 'object' || Array.isArray(input.query))
@@ -152,9 +143,9 @@ function targetPath(path: string, method: string, input: Invocation, routes: rea
 
 export async function invokeEndpoint(path: string, method: string, input: Invocation) {
   method = method.toLowerCase()
-  const { app, entry, routes } = lookup(path, method)
+  const { fetch, entry } = lookup(path, method)
   assertJsonEndpoint(getEndpointContract(path, method))
-  const target = targetPath(path, method, input, routes)
+  const target = targetPath(path, input)
   const headers = new Headers(input.headers)
   if (input.idempotencyKey !== undefined || entry.definition.idempotency?.required) {
     const header = entry.definition.idempotency?.headerName
@@ -172,7 +163,7 @@ export async function invokeEndpoint(path: string, method: string, input: Invoca
     headers.set(header, key)
   }
   if (input.body !== undefined) headers.set('content-type', 'application/json')
-  const response = await runtimeServerFetch(app, target, {
+  const response = await fetch(entry, target, {
     method: method.toUpperCase(),
     headers,
     body: JSON.stringify(input.body),
