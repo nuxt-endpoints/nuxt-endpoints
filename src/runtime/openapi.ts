@@ -360,7 +360,7 @@ function createRequestBody(
   }
 }
 
-function createResponses(
+export function createResponses(
   definition: EndpointDefinition,
   schemaContext: JsonSchemaConversionContext,
   serverResponseMaps: readonly EndpointResponsesContract[] = [],

@@ -59,7 +59,10 @@ try {
     join(smokeRoot, 'nuxt.config.ts'),
     `export default defineNuxtConfig({
   modules: ['nuxt-endpoints'],
-  ${nitroVersion ? 'nitroLegacy: false,\n  ' : ''}endpoints: { openApi: true },
+  ${nitroVersion ? 'nitroLegacy: false,\n  ' : ''}endpoints: { openApi: true, contractExport: {
+    enabled: true, packageName: '@example/contract', outputDir: 'generated/contract',
+    include: [{path:'/api/echo',method:'post'}],
+  } },
 })
 `,
   )
@@ -78,7 +81,22 @@ const { direct, asyncData } = await fetchEchoes()
   )
   await writeFile(
     join(smokeRoot, 'app/echo.ts'),
-    `async function checkEvents() {
+    `import { createExternalEndpointClient } from 'nuxt-endpoints/client'
+import { contract } from '../generated/contract/index.js'
+const remote = createExternalEndpointClient({ contract, baseURL: 'https://example.org' })
+async function checkExternal() {
+  const result = await remote('/api/echo', { method:'post',body:{message:'hi'} })
+  if(result.status === 503) { const error:'unavailable' = result.body.error; return error }
+  if(result.status === 201) { const message:string = result.body.message; return message }
+  // @ts-expect-error private endpoint
+  remote('/api/upload', {method:'post'})
+  // @ts-expect-error invalid method
+  remote('/api/echo', {method:'get'})
+  // @ts-expect-error invalid body
+  remote('/api/echo', {method:'post',body:{message:42}})
+}
+void checkExternal
+async function checkEvents() {
   const request = () => $endpoint('/api/events', { method:'get' })
   const stream = useEndpointStream(request, {
     initial: () => '',
@@ -290,6 +308,20 @@ export default async function () {
   const tool = await (await fetch(`${baseURL}/api/tools`)).json()
   assertEqual(tool.valid, true, 'server-side contract')
   assertEqual(tool.result.structuredContent.body.message, 'tool', 'MCP invocation')
+  await writeFile(
+    join(smokeRoot, 'consumer.mjs'),
+    `
+import { contract } from './generated/contract/index.js'
+import { createExternalEndpointClient } from 'nuxt-endpoints/client'
+import assert from 'node:assert/strict'
+assert.deepEqual(contract.routes.map(r=>r.path),['/api/echo'])
+const remote=createExternalEndpointClient({contract,baseURL:process.argv[2]})
+const call=remote('/api/echo',{method:'post',body:{message:'remote'}})
+assert.equal((await call).body.message,'remote')
+assert.equal((await call.raw()).status,201)
+`,
+  )
+  run(process.execPath, ['consumer.mjs', baseURL], smokeRoot)
   const page = await fetch(baseURL)
   assertEqual(page.status, 200, 'generated client SSR status')
   assertIncludes(

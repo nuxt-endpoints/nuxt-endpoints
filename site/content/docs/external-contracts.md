@@ -1,0 +1,48 @@
+---
+title: External clients
+description: Generate an allowlisted API package for Node.js, other Nuxt apps and CLIs.
+---
+
+## Export a package
+
+Choose the exact endpoint templates and methods you want to distribute. For example, suppose the GET endpoint below accepts a string ID and returns a user or a 404 message.
+
+```ts
+// nuxt.config.ts
+export default defineNuxtConfig({
+  modules: ['nuxt-endpoints'],
+  endpoints: {
+    contractExport: {
+      enabled: true,
+      packageName: '@acme/users-api',
+      version: '1.0.0',
+      outputDir: './generated/users-api',
+      include: [{ path: '/api/users/:id', method: 'get' }],
+    },
+  },
+})
+```
+
+Run Nuxt prepare or build. Use an empty directory dedicated to the generated package. Install that directory as a local dependency or distribute it through your package registry. Review the generated schemas before distribution. The package contains a manifest, JavaScript metadata and structural TypeScript declarations. No handler, credential provider or policy runs in the consumer.
+
+Format 1 supports explicit JSON responses, empty HTTP statuses, flat path and query parameters, headers, idempotency and declared shared failures. Dates described as date-time strings travel as strings. Use explicit schemas instead of inferred handler output. Media, pagination, forms, references and unsupported schema keywords fail export. A generated fingerprint identifies the selected contract. It does not check compatibility with a deployed service.
+
+## Call a remote endpoint
+
+```ts
+import { contract } from '@acme/users-api'
+import { createExternalEndpointClient } from 'nuxt-endpoints/client'
+
+const users = createExternalEndpointClient({
+  contract,
+  baseURL: 'https://users.example.com',
+  headers: async () => ({ authorization: 'Bearer ' + (await getAccessToken()) }),
+})
+
+const request = users('/api/users/:id', { method: 'get', params: { id: '123' } })
+const result = await request
+if (result.status === 200) console.log(result.body.name)
+const raw = await request.raw()
+```
+
+Choose a trusted base URL when creating the client. Credentials are resolved per dispatch. Keep private tokens on the server and scope clients to the current caller during SSR. Redirects are rejected. Await and raw share a single dispatch and idempotency key. Reuse an explicit key across separate retries. The client checks the status and media type.
