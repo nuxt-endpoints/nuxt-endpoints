@@ -11,6 +11,8 @@ Validate Nuxt server requests, type responses by HTTP status, and generate OpenA
 
 [Authorization policies](https://nuxt-endpoints.github.io/nuxt-endpoints/docs/authorization) declare a `guard` before the handler and an `approve` decision for resource-specific operations. Policies and handlers can share typed, request-scoped middleware values.
 
+On Nuxt 4.7, keep the default Nitro 2 setup or [switch to Nitro 3](https://nuxt-endpoints.github.io/nuxt-endpoints/docs/getting-started#nitro-3). Nuxt Endpoints works with `nitroLegacy: false` on Nitro 3.
+
 ## Quick start
 
 Install the module and a schema library (this example uses Zod).

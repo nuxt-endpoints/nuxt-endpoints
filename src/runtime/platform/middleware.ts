@@ -2,7 +2,7 @@
 // to run before Nuxt's renderer and dispatch another route internally. Keep
 // the platform's middleware and dispatch mechanics here so the bridge can
 // handle a submission the same way on either server.
-import * as h3 from 'h3'
+import * as h3 from '#nuxt-endpoints/h3'
 import type { RuntimeEvent } from './handler'
 
 export type RuntimeMiddlewareResult = unknown
@@ -54,32 +54,4 @@ export async function continueRuntimeRendering(
     return new Response(rendered.body, { status, headers: rendered.headers })
   }
   return rendered
-}
-
-export async function runtimeServerFetch(
-  _event: RuntimeEvent,
-  path: string,
-  init: RequestInit,
-): Promise<Response> {
-  // event.fetch proxies the caller's headers before applying `init`. For a
-  // multipart body that would preserve the caller's old boundary after the
-  // bridge rebuilt FormData. Nitro's raw localFetch starts a clean request and
-  // lets undici generate the matching boundary.
-  const { useNitroApp } = await import('nitropack/runtime')
-  const app = useNitroApp()
-  if ('fetch' in app && typeof app.fetch === 'function') {
-    return app.fetch(new Request(`http://nuxt-endpoints.local${path}`, init))
-  }
-  if (typeof FormData !== 'undefined' && init.body instanceof FormData) {
-    // Nitro 2's node-local dispatcher does not serialize FormData or add its
-    // boundary. A Web Request does both; buffer that encoded representation
-    // before handing it to the local dispatcher.
-    const encoded = new Request(`http://nuxt-endpoints.local${path}`, init)
-    return app.localFetch(path, {
-      ...init,
-      body: await encoded.arrayBuffer(),
-      headers: encoded.headers,
-    } as never)
-  }
-  return app.localFetch(path, init as never)
 }

@@ -3,7 +3,7 @@
 // h3 v2's `defineValidatedHandler` executes body/headers/query validation
 // itself. What it cannot hold yet, and what can never move, is laid out in
 // README.md.
-import { getHeaders, getQuery, readBody, readFormData, readRawBody } from 'h3'
+import { getHeaders, getQuery, readBody, readFormData, readRawBody } from '#nuxt-endpoints/h3'
 import type { RuntimeEvent } from './handler'
 
 export function getRuntimeQuery(event: RuntimeEvent): unknown {

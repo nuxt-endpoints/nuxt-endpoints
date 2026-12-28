@@ -339,15 +339,15 @@ const stackItems = [
             </span>
           </NuxtLink>
 
-          <NuxtLink class="link" to="/docs/getting-started#compatibility">
+          <NuxtLink class="link" to="/docs/getting-started#nitro-3">
             <span class="fr">
               <span class="g -heading">
                 <Icon class="pv-icon" name="lucide:zap" size="2.7rem" aria-hidden="true" />
-                <strong class="strong">Nitro 3 Ready</strong>
+                <strong class="strong">Nitro 3</strong>
               </span>
             </span>
             <span class="text">
-              Opt into Nitro 3 on Nuxt 4.7 with the default compatibility layer.
+              Use Nitro 3 on Nuxt 4.7, even with the Nitro 2 compatibility layer turned off.
               <span class="value -detail">
                 View setup
                 <Icon class="pv-icon" name="lucide:arrow-right" size="0.8rem" aria-hidden="true" />

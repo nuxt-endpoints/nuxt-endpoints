@@ -17,8 +17,8 @@ flowchart TB
         request["request.ts<br/>read the request"]
         response["response.ts<br/>write the response"]
         handler["handler.ts<br/>event & registration"]
-        middleware["middleware.ts<br/>middleware & internal dispatch"]
-        plugin["plugin.ts<br/>server plugin registration"]
+        middleware["middleware.ts<br/>middleware & redirects"]
+        dispatch["server-fetch.ts<br/>internal dispatch"]
         wire["wire.ts<br/>JSON projection"]
     end
     h3["h3 — execution"]
@@ -29,33 +29,26 @@ flowchart TB
     response --> h3
     handler --> h3
     middleware --> h3
-    middleware --> nitro
-    plugin --> nitro
+    dispatch --> nitro
     wire --> nitro
 ```
 
-| File            | Role                                                                    |
-| --------------- | ----------------------------------------------------------------------- |
-| `request.ts`    | Query, headers, and the four body shapes a contract can declare         |
-| `response.ts`   | The status and headers a declared contract resolves to; internal errors |
-| `handler.ts`    | The `RuntimeEvent` alias, handler registration, method dispatch input   |
-| `middleware.ts` | Middleware registration, internal dispatch, and redirects — the bridge  |
-| `plugin.ts`     | The platform-specific server plugin constructor                         |
-| `wire.ts`       | What a handler return looks like after JSON serialization               |
+| File              | Role                                                                    |
+| ----------------- | ----------------------------------------------------------------------- |
+| `request.ts`      | Query, headers, and the four body shapes a contract can declare         |
+| `response.ts`     | The status and headers a declared contract resolves to; internal errors |
+| `handler.ts`      | The `RuntimeEvent` alias, handler registration, method dispatch input   |
+| `middleware.ts`   | Middleware registration, continuation, and redirects                    |
+| `server-fetch.ts` | Internal requests for native form submissions                           |
+| `wire.ts`         | What a handler return looks like after JSON serialization               |
 
-## Prototype responsibility split
+## Selecting the server runtime
 
-This branch tests the future boundary directly:
+The local `package.json` maps the private H3 import to H3 1 for
+route discovery and unit tests. In `nitro:config` the module binds this import
+to the server selected by Nuxt. Nitro 3 uses `nitro/h3`.
+The type-only H3 import follows the host’s generated TypeScript paths.
 
-- H3 owns the route-contract shape and shared request/response validation.
-- Nitro recognizes the H3 macro, provides the registry, and generates types.
-- fetchdts resolves fields without owning status-aware semantics.
-- NE keeps status-aware endpoint requests, OpenAPI, idempotency, Effect, and Query integration.
-
-`request.ts` now contains transport adaptation only: preserving repeated query
-values, normalizing H3's query container to a plain record, and reading
-media-type-specific bodies. Validation semantics delegate to H3.
-
-NE owns the concise `defineEndpoint({ validate, responses, handler })` authoring
-shape. This compatibility line evaluates and normalizes that declaration
-itself while keeping the resulting HTTP contract aligned with the Nuxt 5 line.
+The form plugin supplies the active Nitro app to the bridge. Internal
+requests use `app.fetch` on Nitro 3 and `app.localFetch` on Nitro 2. Both server plugins export plain functions accepted by either
+version. The wire projection continues to use Nitro 2’s JSON types.

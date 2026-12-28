@@ -117,7 +117,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      NITRO_VERSION: 3.0.261103-rc
+      NITRO_VERSION: 3.0.26122300
     steps:
       - uses: actions/checkout@v7
       - uses: voidzero-dev/setup-vp@v1
@@ -125,17 +125,25 @@ jobs:
           node-version: 22.22.3
           run-install: false
       - run: vp install --frozen-lockfile
-      - name: Enable Nitro 3 in the integration fixtures
+      - name: Enable Nitro 3 without the Nitro 2 compatibility layer
         run: |
           vp add -D "nitro@$NITRO_VERSION"
           for fixture in playground test/fixtures/authorization test/fixtures/basic test/fixtures/native-fetch test/fixtures/query-auto; do
             printf '{"private":true,"type":"module","dependencies":{"nitro":"%s"}}\n' "$NITRO_VERSION" > "$fixture/package.json"
+            echo 'nitroLegacy=false' > "$fixture/.nuxtrc"
           done
       - run: vp run test:fixture-types
       - run: vp run test:e2e:browser:install
       - run: NUXT_ENDPOINTS_NATIVE_E2E=1 vp run test:e2e:browser
       - run: vp pm pack --out /tmp/nuxt-endpoints-nitro3.tgz
-      - run: vp run test:package /tmp/nuxt-endpoints-nitro3.tgz 4.7.0 "$NITRO_VERSION"
+      - name: Verify the packed module runs without automatic Nitro 2 compatibility
+        shell: bash
+        run: |
+          vp run test:package /tmp/nuxt-endpoints-nitro3.tgz 4.7.1 "$NITRO_VERSION" 2>&1 | tee nitro3.log
+          if grep -q 'NUXT_B9003' nitro3.log; then
+            echo "Nuxt applied Nitro 2 compatibility to the packed module."
+            exit 1
+          fi
 
   package-smoke:
     name: Packed package / Nuxt ${{ matrix.nuxt-version }}

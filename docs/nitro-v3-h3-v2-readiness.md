@@ -1,7 +1,7 @@
-# Nitro v3 and H3 v2 Readiness
+# Nitro 3 and H3 2 migration notes
 
 Status: historical maintainer notes on a native Nitro 3 and H3 2 migration.
-For current support with Nuxt's compatibility layer, see the
+For current Nitro 2 and Nitro 3 support, see the
 [compatibility guide](../site/content/docs/getting-started.md#compatibility).
 
 > This document preserves a dated package/API measurement. Its adapter tables
@@ -29,10 +29,9 @@ is expected to absorb, and links back here for the per-call tables.
 
 ## Platform baseline
 
-Nuxt Endpoints uses Nitro 2 and H3 1 as its package baseline. On Nuxt 4.7,
-Nuxt's `nitroLegacy` layer provides the legacy server APIs when the app selects
-Nitro 3. The tables below describe work towards using native Nitro 3 and H3 2
-APIs directly.
+Nuxt 4.7 can select Nitro 3 with `nitroLegacy: false`. The module resolves
+H3 through `nitro/h3` and uses the Nitro app supplied to its form plugin.
+The measurements below predate this implementation.
 
 The preparation already in the codebase is intended to keep the endpoint API
 stable while version-sensitive Nitro and H3 integration is replaced behind

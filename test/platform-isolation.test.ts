@@ -33,18 +33,18 @@ describe('the platform seam', () => {
   it('is the only place that imports h3', () => {
     const offenders = files
       .filter(({ name }) => !name.startsWith('platform/'))
-      .filter(({ content }) => /from 'h3'/.test(content))
+      .filter(({ content }) => /(?:from |import\()['"](?:h3|#nuxt-endpoints\/h3)['"]/.test(content))
       .map(({ name }) => name)
 
     expect(offenders, 'h3 imports outside src/runtime/platform/').toEqual([])
   })
 
-  it('is the only place that imports nitropack', () => {
+  it('is the only place that imports Nitro', () => {
     const offenders = files
       .filter(({ name }) => !name.startsWith('platform/'))
-      .filter(({ content }) => /from 'nitropack/.test(content))
+      .filter(({ content }) => /(?:from |import\()['"]nitro(?:pack)?(?:\/|['"])/.test(content))
       .map(({ name }) => name)
 
-    expect(offenders, 'nitropack imports outside src/runtime/platform/').toEqual([])
+    expect(offenders, 'Nitro imports outside src/runtime/platform/').toEqual([])
   })
 })

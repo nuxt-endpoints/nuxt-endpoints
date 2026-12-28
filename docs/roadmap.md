@@ -31,10 +31,11 @@ instead of silently changing semantics.
 
 ## Development and prototype history
 
-`main` uses Nitro 2 and H3 1 compatibility
-adapters. The [archived Nuxt 5 prototype](https://github.com/nuxt-endpoints/nuxt-endpoints/tree/archive/nuxt5-prototype)
+Nuxt Endpoints supports Nitro 2 with H3 1 and, on Nuxt 4.7, Nitro 3 with H3 2.
+CI runs the Nitro 3 fixtures with `nitroLegacy: false`.
+
+The [archived Nuxt 5 prototype](https://github.com/nuxt-endpoints/nuxt-endpoints/tree/archive/nuxt5-prototype)
 records the experimental integration with the H3, Nitro, and fetchdts forks.
-Nuxt 4.7 provides an experimental Nitro 3 setup for further compatibility work.
 
 ## Implemented
 
@@ -116,8 +117,7 @@ contain.
    event.
 2. Turn the Nitro route-contract prototype into a small reviewable upstream
    proposal.
-3. Verify the existing API fixtures on Nuxt 4.7 with experimental Nitro 3 and
-   isolate platform integration differences.
+3. Track Nitro 3 releases in the Nuxt 4.7 integration and package tests.
 4. Add released Nuxt 5 packages to the support matrix once the required public
    integration points stabilize.
 5. Continue compatibility, storage-conformance, and OpenAPI edge-case testing.
@@ -137,7 +137,7 @@ contain.
 ## Supporting notes
 
 - [Type generation and Nuxt 5](./type-generation.md)
-- [Nitro v3 and H3 v2 readiness](./nitro-v3-h3-v2-readiness.md)
+- [Nitro 3 and H3 2 migration notes (historical)](./nitro-v3-h3-v2-readiness.md)
 - [Idempotency behavior](./idempotency.md)
 - [Idempotency storage recipes](./idempotency-storage-recipes.md)
 - [Nuxt Actions comparison](./nuxt-actions-comparison.md)

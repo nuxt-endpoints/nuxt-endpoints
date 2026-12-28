@@ -1,3 +1,5 @@
+import { defineEventHandler } from 'nuxt/server'
+
 // Intentionally a plain Nitro route with no `endpoint` export.
 //
 // It demonstrates incremental adoption: this route is skipped by nuxt-endpoints

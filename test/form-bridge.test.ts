@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
+  app: { fetch: vi.fn() },
   getFormRoute: vi.fn(),
   getRuntimePathname: vi.fn(() => '/todos/new'),
   getRuntimeRequestHeaders: vi.fn(() => ({ accept: 'text/html' })),
   readRuntimeFormData: vi.fn(),
   runtimeRedirect: vi.fn(),
-  runtimeServerFetch: vi.fn(),
   continueRuntimeRendering: vi.fn(),
 }))
 
@@ -17,7 +17,6 @@ vi.mock('../src/runtime/platform', () => ({
   getRuntimeRequestHeaders: mocks.getRuntimeRequestHeaders,
   readRuntimeFormData: mocks.readRuntimeFormData,
   runtimeRedirect: mocks.runtimeRedirect,
-  runtimeServerFetch: mocks.runtimeServerFetch,
   continueRuntimeRendering: mocks.continueRuntimeRendering,
 }))
 
@@ -30,9 +29,8 @@ describe('progressive form bridge', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.getFormRoute.mockReturnValue({
-      target: '/api/todos',
-      method: 'post',
-      enctype: 'application/x-www-form-urlencoded',
+      app: mocks.app,
+      route: { target: '/api/todos', method: 'post', enctype: 'application/x-www-form-urlencoded' },
     })
   })
 
@@ -41,7 +39,7 @@ describe('progressive form bridge', () => {
     form.append('tag', 'one')
     form.append('tag', 'two')
     mocks.readRuntimeFormData.mockResolvedValue(form)
-    mocks.runtimeServerFetch.mockResolvedValue(
+    mocks.app.fetch.mockResolvedValue(
       new Response(JSON.stringify({ id: 1 }), {
         status: 201,
         headers: { 'content-type': 'application/json' },
@@ -51,11 +49,10 @@ describe('progressive form bridge', () => {
     const event = { req: { method: 'POST' }, context: {} }
     await bridge(event, async () => undefined)
 
-    expect(mocks.runtimeServerFetch).toHaveBeenCalledWith(
-      event,
-      '/api/todos',
-      expect.objectContaining({ body: 'tag=one&tag=two' }),
-    )
+    const request = mocks.app.fetch.mock.calls[0]![0] as Request
+    expect(new URL(request.url).pathname).toBe('/api/todos')
+    expect(request.method).toBe('POST')
+    expect(await request.text()).toBe('tag=one&tag=two')
     expect(mocks.runtimeRedirect).toHaveBeenCalledWith(event, '/todos/new', 303)
   })
 
@@ -63,7 +60,7 @@ describe('progressive form bridge', () => {
     const form = new FormData()
     form.set('title', '')
     mocks.readRuntimeFormData.mockResolvedValue(form)
-    mocks.runtimeServerFetch.mockResolvedValue(
+    mocks.app.fetch.mockResolvedValue(
       new Response(
         JSON.stringify({
           data: { body: [{ path: ['title'], message: 'Required', code: 'required' }] },
