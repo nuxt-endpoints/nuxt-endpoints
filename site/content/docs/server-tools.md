@@ -1,6 +1,6 @@
 ---
-title: Server calls
-description: Reuse selected endpoint contracts inside Nitro.
+title: Server calls and MCP tools
+description: Reuse selected endpoint contracts inside Nitro and expose them to an MCP host.
 ---
 
 ## Server calls
@@ -24,3 +24,38 @@ export default async function () {
 Invocation sends a fresh request through the local Nitro app. The destination runs middleware, providers, validation, guards and resource approval. Pass raw inputs so transforms run once. Supply trusted headers explicitly for each call. No incoming cookies, identity or grants are copied automatically. To replay a mutation, pass the same `idempotencyKey` each time.
 
 This API supports JSON endpoints, scalar path parameters and flat query values including repeated fields. A parameter that would select a more specific route is rejected. Use an ordinary server adapter route for these imports. Endpoint modules themselves are evaluated outside Nitro during discovery.
+
+## MCP tools
+
+The adapter works with an explicit list of tools. This example uses the low-level server in version 1 of `@modelcontextprotocol/sdk`. Install the SDK in the host app. The module has no dependency on it.
+
+```ts
+// server/utils/create-tools-server.ts
+import { Server } from '@modelcontextprotocol/sdk/server/index.js'
+import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
+import { createEndpointTools } from '#nuxt-endpoints/mcp'
+
+export function createToolsServer(trustedHeaders: Headers) {
+  const tools = createEndpointTools([
+    {
+      name: 'get_user',
+      path: '/api/users/:id',
+      method: 'get',
+      description: 'Look up a user by ID',
+    },
+  ])
+  const server = new Server(
+    { name: 'directory', version: '1.0.0' },
+    { capabilities: { tools: {} } },
+  )
+  server.setRequestHandler(ListToolsRequestSchema, () => tools.listTools())
+  server.setRequestHandler(CallToolRequestSchema, ({ params }, extra) =>
+    tools.callTool(params, { headers: trustedHeaders, signal: extra.signal }),
+  )
+  return server
+}
+```
+
+Create a server per authenticated caller and connect it to your host’s transport. Use credentials scoped to the destination API. The host handles authentication, tool visibility and confirmation for writes. A confirmation cannot grant resource access. The endpoint still enforces its policy.
+
+The model supplies only declared `params`, `query` and `body` fields. For this tool the arguments are `{ "params": { "id": "123" } }`. The adapter derives the input schema from validators and returns successful JSON as `structuredContent` with `status` and `body`. Review the entire successful body before exposing a route. Failure results omit response bodies, headers and exception details. Media contracts and schemas requiring external references are unsupported.

@@ -1,0 +1,133 @@
+import { getEndpointContract, invokeEndpoint, assertJsonEndpoint } from './server'
+import { toJsonSchema, isOptionalSchema, type JsonSchema } from './validator'
+import type { HttpMethod } from './contract'
+import { pathParamNames } from './path-template'
+
+type Tool = { name: string; path: string; method: string; description?: string }
+type Selection<R> = {
+  [P in keyof R & string]: Omit<Tool, 'path' | 'method'> & {
+    path: P
+    method: (keyof R[P] & HttpMethod) | Uppercase<keyof R[P] & HttpMethod>
+  }
+}[keyof R & string]
+export type CreateEndpointTools<R> = (
+  tools: readonly Selection<R>[],
+) => ReturnType<typeof createEndpointTools>
+type TrustedOptions = { headers?: HeadersInit; signal?: AbortSignal; idempotencyKey?: string }
+type ToolCall = { name: string; arguments?: Record<string, unknown> }
+
+// A validator can carry private default values and examples. Preserve field
+// names (even a property called "default") while dropping schema annotations.
+function publicSchema(schema: JsonSchema): JsonSchema {
+  if (typeof schema !== 'object') return schema
+  const result = { ...schema }
+  for (const key of ['default', 'examples', 'example', '$comment']) delete result[key]
+  for (const key of ['properties', 'patternProperties', 'dependentSchemas']) {
+    const fields = result[key]
+    if (fields && typeof fields === 'object')
+      result[key] = Object.fromEntries(
+        Object.entries(fields).map(([k, v]) => [k, publicSchema(v as JsonSchema)]),
+      )
+  }
+  for (const key of ['items', 'additionalProperties', 'not', 'if', 'then', 'else', 'contains']) {
+    if (result[key] !== undefined) result[key] = publicSchema(result[key] as JsonSchema)
+  }
+  for (const key of ['allOf', 'anyOf', 'oneOf', 'prefixItems']) {
+    const variants = result[key]
+    if (Array.isArray(variants)) result[key] = variants.map(publicSchema)
+  }
+  return result
+}
+
+function describe(tool: Tool) {
+  const contract = getEndpointContract(tool.path, tool.method)
+  assertJsonEndpoint(contract)
+  const { definition, validate } = contract
+  const properties: Record<string, unknown> = {}
+  const required: string[] = []
+  for (const key of ['params', 'query', 'body'] as const) {
+    const validator = validate[key]
+    if (!validator) continue
+    const schema = publicSchema(toJsonSchema(validator, {}, { mode: 'input' }))
+    if (
+      typeof schema !== 'object' ||
+      !Object.keys(schema).length ||
+      JSON.stringify(schema).includes('"$ref":')
+    ) {
+      throw new TypeError('Cannot export a standalone input schema for ' + tool.name + '.' + key)
+    }
+    properties[key] = schema
+    if (
+      key === 'params' ||
+      (key === 'body' && !isOptionalSchema(validator)) ||
+      (key === 'query' && Array.isArray(schema.required) && schema.required.length)
+    )
+      required.push(key)
+  }
+  if (pathParamNames(tool.path).length && !validate.params)
+    throw new TypeError('Tool path parameters need a validator.')
+  return {
+    name: tool.name,
+    description: tool.description ?? definition.description ?? definition.summary,
+    inputSchema: { type: 'object' as const, properties, required, additionalProperties: false },
+  }
+}
+
+function failure(message: string, status?: number) {
+  return {
+    isError: true,
+    content: [{ type: 'text' as const, text: message }],
+    structuredContent: { error: message, ...(status === undefined ? {} : { status }) },
+  }
+}
+
+/** Bind these operations to the host's tools/list and tools/call handlers. */
+export function createEndpointTools(selection: readonly Tool[]) {
+  const tools = new Map<string, Tool>()
+  for (const tool of selection) {
+    if (!/^[A-Za-z0-9_.-]{1,128}$/.test(tool.name) || tools.has(tool.name))
+      throw new TypeError('Invalid or duplicate MCP tool name: ' + tool.name)
+    tools.set(tool.name, { ...tool })
+  }
+  return {
+    listTools: () => ({ tools: Array.from(tools.values(), describe) }),
+    async callTool(call: ToolCall, trusted: TrustedOptions = {}) {
+      const tool = tools.get(call.name)
+      if (!tool) return failure('Unknown tool')
+      const args = call.arguments ?? {}
+      let inputSchema: ReturnType<typeof describe>['inputSchema']
+      try {
+        inputSchema = describe(tool).inputSchema
+      } catch {
+        return failure('Tool contract unavailable')
+      }
+      if (
+        typeof args !== 'object' ||
+        Array.isArray(args) ||
+        Object.keys(args).some((k) => !Object.hasOwn(inputSchema.properties, k)) ||
+        inputSchema.required.some((k) => !Object.hasOwn(args, k))
+      )
+        return failure('Invalid tool arguments')
+      try {
+        const input = Object.fromEntries(Object.entries(args))
+        const result = await invokeEndpoint(tool.path, tool.method, {
+          params: input.params,
+          query: input.query,
+          body: input.body,
+          headers: trusted.headers,
+          idempotencyKey: trusted.idempotencyKey,
+          signal: trusted.signal,
+        })
+        if (!result.ok) return failure('Endpoint returned HTTP ' + result.status, result.status)
+        const structuredContent = { status: result.status, body: result.body ?? null }
+        return {
+          isError: false,
+          structuredContent,
+          content: [{ type: 'text' as const, text: JSON.stringify(structuredContent) }],
+        }
+      } catch {
+        return failure('Endpoint invocation failed')
+      }
+    },
+  }
+}

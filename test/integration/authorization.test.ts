@@ -12,12 +12,39 @@ if (process.env.NUXT_ENDPOINTS_E2E === '1') {
       setupTimeout: 120000,
     })
 
+    it('does not forward ambient identity or mutate before resource approval', async () => {
+      const results = await $fetch('/api/mutate', { headers: { 'x-actor': 'owner' } })
+      expect(results).toMatchObject([
+        { isError: true, structuredContent: { status: 403 } },
+        { isError: true, structuredContent: { status: 403 } },
+        { isError: false, structuredContent: { status: 200, body: { id: 'allowed!', writes: 1 } } },
+      ])
+    })
     it('runs authorized internal calls through the same middleware and validators', async () => {
       await expect($fetch('/api/internal')).resolves.toEqual({
         valid: true,
         id: 1,
         statuses: [200, 403, 409, 400],
       })
+    })
+    it('exposes only selected MCP tools and keeps identity out of tool arguments', async () => {
+      const result = await $fetch<{ list: { tools: unknown[] }; results: unknown[] }>('/api/tool')
+      expect(result.list.tools).toHaveLength(1)
+      expect(result.list.tools[0]).toMatchObject({
+        name: 'read_resource',
+        inputSchema: {
+          properties: { body: { type: 'object', properties: { id: { type: 'number' } } } },
+          additionalProperties: false,
+        },
+      })
+      expect(result.results).toMatchObject([
+        { isError: false, structuredContent: { status: 200, body: { id: 1 } } },
+        { isError: true, structuredContent: { status: 409 } },
+        { isError: true, structuredContent: { status: 403 } },
+        { isError: true, structuredContent: { status: 400 } },
+        { isError: true, structuredContent: { error: 'Invalid tool arguments' } },
+        { isError: true, structuredContent: { error: 'Unknown tool' } },
+      ])
     })
 
     it('runs each method with its own authorization declaration', async () => {

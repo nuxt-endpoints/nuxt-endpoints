@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { installEndpointServer, getEndpointContract, invokeEndpoint } from '../src/runtime/server'
+import { createEndpointTools } from '../src/runtime/mcp'
 
 const path = '/api/items/:id'
 function setup() {
@@ -36,4 +37,46 @@ it('retains live validators and prevents path parameters from selecting a differ
   await expect(invokeEndpoint('/media', 'get', {})).rejects.toThrow(/JSON/)
   await expect(invokeEndpoint(path, 'put', {})).rejects.toThrow(/Unknown/)
   expect(fetch).not.toHaveBeenCalled()
+})
+it('binds trusted headers separately for concurrent tool callers', async () => {
+  const { fetch } = setup()
+  const tool = { path, name: 'find', method: 'get' }
+  const tools = createEndpointTools([tool])
+  expect(() => createEndpointTools([tool, tool])).toThrow(/duplicate/)
+  expect(() => createEndpointTools([{ ...tool, path: '/media' }]).listTools()).toThrow(/JSON/)
+  const args = { params: { id: 'x y' }, query: { tag: ['a', 'b'] } }
+  const results = await Promise.all(
+    ['first', 'second'].map((authorization) =>
+      tools.callTool({ name: 'find', arguments: args }, { headers: { authorization } }),
+    ),
+  )
+  for (const [i, actor] of ['first', 'second'].entries())
+    expect(results[i]).toMatchObject({
+      structuredContent: {
+        body: { actor, url: 'http://nuxt-endpoints.local/api/items/x%20y?tag=a&tag=b' },
+      },
+    })
+  for (const k of ['headers', 'context', 'approval', 'method', 'path'])
+    expect((await tools.callTool({ name: 'find', arguments: { ...args, [k]: {} } })).isError).toBe(
+      true,
+    )
+  expect(fetch).toHaveBeenCalledTimes(2)
+})
+
+it('omits private defaults and keeps failures free of response and exception details', async () => {
+  const fetch = vi.fn(async () => Response.json({ private: 'secret' }, { status: 403 }))
+  const body = z.object({ label: z.string().default('secret'), default: z.string() })
+  installEndpointServer(
+    { fetch },
+    [{ path: '/write', method: 'post', definition: { body }, serverResponseMaps: [] }],
+    [],
+  )
+  const tools = createEndpointTools([{ name: 'write', path: '/write', method: 'post' }])
+  const list = JSON.stringify(tools.listTools())
+  expect(list).not.toContain('secret')
+  expect(list).toContain('"default"')
+  const call = { name: 'write', arguments: { body: { default: 'example' } } }
+  expect(JSON.stringify(await tools.callTool(call))).not.toContain('secret')
+  fetch.mockRejectedValueOnce(new Error('secret'))
+  expect(JSON.stringify(await tools.callTool(call))).not.toContain('secret')
 })
