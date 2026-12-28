@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.0](https://github.com/nuxt-endpoints/nuxt-endpoints/compare/v0.17.0...v0.18.0) (2026-12-28)
+
+
+### Features
+
+* support Nitro 3 on Nuxt 4.7 without the Nitro 2 compatibility layer ([#17](https://github.com/nuxt-endpoints/nuxt-endpoints/issues/17)) ([36e4c77](https://github.com/nuxt-endpoints/nuxt-endpoints/commit/36e4c7708ee47f73ab17d2252fa72b5394db939e))
+
 ## [0.17.0](https://github.com/nuxt-endpoints/nuxt-endpoints/compare/v0.16.0...v0.17.0) (2026-12-07)
 
 
