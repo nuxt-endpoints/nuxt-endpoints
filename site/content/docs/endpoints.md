@@ -38,9 +38,8 @@ export default defineEndpoint({
 })
 ```
 
-On Nuxt 4/Nitro 2/H3 1, the module implements this API through a private
-compatibility adapter. As compatible upstream primitives become available, that
-adapter can shrink without changing the route or client UX.
+The same `defineEndpoint` call works on Nitro 2 and [Nitro 3](/docs/getting-started#nitro-3).
+If you access the underlying H3 event directly, Nitro 2 uses H3 1 and Nitro 3 uses H3 2.
 
 The optional name creates a typed shorthand for the same HTTP request:
 

@@ -9,7 +9,19 @@ In a few minutes you will have a Nuxt route that validates its input at runtime,
 
 Nuxt Endpoints supports Nuxt 4.4.2 and later Nuxt 4 releases. On Nuxt 4.4 and 4.5, use the generated `$endpoint` and `useEndpoint` clients. The native fetch examples below require Nuxt 4.6 or later.
 
-Nuxt 4.7 uses Nitro 2 by default. To try the [experimental Nitro 3 setup](https://nuxt.com/docs/4.x/getting-started/upgrade#testing-nitro-v3), add `nitro` to your app’s dependencies and keep Nuxt’s default `nitroLegacy` compatibility layer enabled. Nuxt Endpoints follows the Nitro version Nuxt selects. The tested Nitro 3 version is `3.0.261103-rc`.
+Nuxt 4 uses Nitro 2 by default. On Nuxt 4.7, Nuxt Endpoints also supports Nitro 3. Both use the same endpoint definitions and client calls.
+
+### Nitro 3
+
+To [switch to Nitro 3 on Nuxt 4.7](https://nuxt.com/docs/4.x/getting-started/upgrade#testing-nitro-v3), install `nitro` in your app.
+
+```bash
+npm install nitro@3
+```
+
+Nuxt Endpoints follows Nuxt’s selection automatically. You can keep the default compatibility layer enabled if other modules or routes still use Nitro 2 APIs. To turn it off, set `nitroLegacy: false` at the top level of `nuxt.config.ts`.
+
+We test with Nitro `3.0.26122300` and the compatibility layer turned off.
 
 ## Install
 

@@ -25,7 +25,6 @@ import { createOpenApiDocument } from './openapi'
 import { setOpenApiDocument } from './openapi-state'
 import { resolveServerRouteResponseMaps, validateServerRouteConfig } from './server-route-config'
 import type { ServerRouteConfig } from './server-route-config'
-import { defineRuntimePlugin } from './platform'
 
 type EndpointsRuntimeOptions = {
   dev: boolean
@@ -56,7 +55,7 @@ type HandlerDefinition = {
   load: () => Promise<HandlerFunction>
 }
 
-export default defineRuntimePlugin(async () => {
+export default async function initializeEndpoints() {
   const options = endpointsOptions as EndpointsRuntimeOptions
   const { handlers: endpointHandlerManifest } = await import('#nuxt-endpoints/server-handlers')
   const endpointRuntime = assertValidEndpointRuntime(endpointRuntimeModule)
@@ -70,7 +69,7 @@ export default defineRuntimePlugin(async () => {
   if (document) {
     setOpenApiDocument(document)
   }
-})
+}
 
 export async function initializeEndpointHandlers(
   handlers: HandlerDefinition[],

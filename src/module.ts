@@ -191,10 +191,10 @@ type NitroWithEndpointHandlers = NitroRouteHandlerSource & {
   }
 }
 
-type EndpointsNuxtHook = (
-  name: 'nitro:init',
-  listener: (nitro: NitroWithEndpointHandlers) => void | Promise<void>,
-) => void
+type EndpointsNuxtHook = {
+  (name: 'nitro:init', listener: (nitro: NitroWithEndpointHandlers) => void | Promise<void>): void
+  (name: 'nitro:config', listener: (config: { alias?: Record<string, string> }) => void): void
+}
 
 const moduleName = 'endpoints'
 
@@ -361,6 +361,13 @@ const nuxtEndpointsModule: NuxtEndpointsModule = defineNuxtModule<EndpointsModul
     })
 
     const hook = nuxt.hook as unknown as EndpointsNuxtHook
+    // Package imports cover discovery. Nitro also needs explicit aliases when
+    // bundling source files, since its output has a different package scope.
+    // Scope the overrides to our server imports so other modules keep their own H3.
+    hook('nitro:config', (config) => {
+      config.alias ??= {}
+      config.alias['#nuxt-endpoints/h3'] = nitro3 ? 'nitro/h3' : 'h3'
+    })
     hook('nitro:init', (nitro) => {
       if (resolvedOptions.openApi.enabled) {
         assertOpenApiRoutesDoNotOverlap(nitro, resolvedOptions.openApi.path, (message) =>

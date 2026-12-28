@@ -1,0 +1,6 @@
+{
+  "type": "module",
+  "imports": {
+    "#nuxt-endpoints/h3": "h3"
+  }
+}

@@ -3,7 +3,7 @@
 // of the seam that stays with the contract layer — core validates what comes
 // in, but which status and headers go out is decided by the declaration that
 // this module owns. See README.md.
-import { createError, getResponseHeader, setHeaders, setResponseStatus } from 'h3'
+import { createError, getResponseHeader, setHeaders, setResponseStatus } from '#nuxt-endpoints/h3'
 import type { RuntimeEvent } from './handler'
 
 export type RuntimeHttpErrorOptions = {

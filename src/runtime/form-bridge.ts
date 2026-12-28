@@ -25,9 +25,9 @@ import {
   getRuntimeRequestHeaders,
   readRuntimeFormData,
   runtimeRedirect,
-  runtimeServerFetch,
 } from './platform'
 import type { RuntimeEvent } from './platform'
+import { runtimeServerFetch } from './platform/server-fetch'
 
 type IncomingHeaders = Readonly<Record<string, string | undefined>>
 
@@ -101,10 +101,9 @@ async function readPayload(response: Response): Promise<Record<string, unknown>>
 
 export default defineRuntimeMiddleware(async (event, next) => {
   const pathname = getRuntimePathname(event)
-  const route = getFormRoute(pathname)
-  if (!route) {
-    return
-  }
+  const match = getFormRoute(pathname)
+  if (!match) return
+  const { app, route } = match
   const incoming = getRuntimeRequestHeaders(event)
   if (!isNavigationPost(event, incoming)) {
     return
@@ -120,7 +119,7 @@ export default defineRuntimeMiddleware(async (event, next) => {
   const values = submittedValues(form)
   const isMultipart = route.enctype.includes('multipart/form-data')
 
-  const response = await runtimeServerFetch(event, route.target, {
+  const response = await runtimeServerFetch(app, route.target, {
     method: 'POST',
     body: isMultipart ? form : urlEncodedBody(form),
     headers: forwardedHeaders(incoming, isMultipart ? undefined : route.enctype),

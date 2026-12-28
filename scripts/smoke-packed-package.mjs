@@ -59,7 +59,7 @@ try {
     join(smokeRoot, 'nuxt.config.ts'),
     `export default defineNuxtConfig({
   modules: ['nuxt-endpoints'],
-  endpoints: { openApi: true },
+  ${nitroVersion ? 'nitroLegacy: false,\n  ' : ''}endpoints: { openApi: true },
 })
 `,
   )
@@ -176,6 +176,10 @@ export default defineEndpoint({
 
   run('vp', ['install'], smokeRoot)
   run('vp', ['exec', 'nuxi', 'prepare'], smokeRoot)
+
+  if (nitroVersion) {
+    run(process.execPath, [tsc, '--pretty', 'false', '-p', '.nuxt/tsconfig.server.json'], smokeRoot)
+  }
 
   const endpointTypes = await readFile(join(smokeRoot, '.nuxt/types/endpoints.d.ts'), 'utf8')
   const serverImports = await readFile(

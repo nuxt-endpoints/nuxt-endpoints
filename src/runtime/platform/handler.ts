@@ -3,7 +3,7 @@
 // of the runtime. Everything else in this package sees `RuntimeEvent`, never
 // `H3Event` — that one alias is what keeps the h3 major version a detail of
 // this directory. See README.md for where each call goes on h3 v2.
-import * as h3 from 'h3'
+import * as h3 from '#nuxt-endpoints/h3'
 import type { EventHandlerRequest, H3Event } from 'h3'
 
 export type RuntimeEvent = H3Event
@@ -26,7 +26,7 @@ export function defineRuntimeHandler<RESPONSE>(
  */
 export function getRuntimeWebRequest(event: RuntimeEvent): Request {
   if (event.req instanceof Request) return event.req
-  return (h3 as typeof h3 & { toWebRequest(event: RuntimeEvent): Request }).toWebRequest(event)
+  return Reflect.get(h3, 'toWebRequest')(event)
 }
 
 /**

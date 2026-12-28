@@ -1,7 +1,5 @@
-// The platform seam, as one import site. Code outside this directory imports
-// from './platform' and names no h3 or Nitro API directly; which platform
-// call answers each function is this directory's concern. README.md maps the
-// files and predicts what h3 v2 / Nitro 3 absorb.
+// Shared platform helpers must also load during route discovery. The form
+// bridge imports server-fetch separately because it needs the live Nitro app.
 export { defineRuntimeHandler, getRuntimeMethod, getRuntimeWebRequest } from './handler'
 export type { RuntimeEvent, RuntimeRouteEvent } from './handler'
 export {
@@ -9,10 +7,8 @@ export {
   defineRuntimeMiddleware,
   getRuntimePathname,
   runtimeRedirect,
-  runtimeServerFetch,
 } from './middleware'
 export type { RuntimeMiddlewareNext, RuntimeMiddlewareResult } from './middleware'
-export { defineRuntimePlugin } from './plugin'
 export {
   getRuntimeQuery,
   getRuntimeRequestHeaders,

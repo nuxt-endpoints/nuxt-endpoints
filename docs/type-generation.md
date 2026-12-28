@@ -52,7 +52,7 @@ while NE-specific runtime policy remains in `defineEndpointRuntime`.
 
 ## Nuxt 4 main branch
 
-The published Nuxt 4 line uses Nitro 2 and H3 1:
+Nuxt 4 uses Nitro 2 and H3 1 by default. Nuxt 4.7 can also use Nitro 3 and H3 2. Both follow the same generation steps.
 
 1. `collectNitroRouteHandlers` reads Nitro's discovered and configured route
    handlers.

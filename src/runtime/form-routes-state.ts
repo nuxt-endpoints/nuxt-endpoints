@@ -1,3 +1,4 @@
+import type { RuntimeApp } from './platform/server-fetch'
 import type { EndpointFormRouteEntry } from '../codegen/form-routes'
 
 /**
@@ -10,12 +11,14 @@ import type { EndpointFormRouteEntry } from '../codegen/form-routes'
  * pass. The startup plugin is not part of that build, so it reads the map and
  * hands it over here.
  */
-let formRoutes: Readonly<Record<string, EndpointFormRouteEntry>> = {}
+type FormRoutes = Readonly<Record<string, EndpointFormRouteEntry>>
+let formState: { app: RuntimeApp; routes: FormRoutes } | undefined
 
-export function setFormRoutes(routes: Readonly<Record<string, EndpointFormRouteEntry>>): void {
-  formRoutes = routes
+export function setFormRoutes(app: RuntimeApp, routes: FormRoutes): void {
+  formState = { app, routes }
 }
 
-export function getFormRoute(pathname: string): EndpointFormRouteEntry | undefined {
-  return formRoutes[pathname]
+export function getFormRoute(pathname: string) {
+  const route = formState?.routes[pathname]
+  if (formState && route) return { app: formState.app, route }
 }
