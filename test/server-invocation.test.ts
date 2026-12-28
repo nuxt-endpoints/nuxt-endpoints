@@ -80,3 +80,26 @@ it('omits private defaults and keeps failures free of response and exception det
   fetch.mockRejectedValueOnce(new Error('secret'))
   expect(JSON.stringify(await tools.callTool(call))).not.toContain('secret')
 })
+
+it('reports route conflicts without exposing route templates or private values to tools', async () => {
+  const { fetch } = setup()
+  const tools = createEndpointTools([{ name: 'find', path, method: 'get' }])
+  const call = { name: 'find', arguments: { params: { id: 'me' }, query: { tag: ['private'] } } }
+  const conflict = await tools.callTool(call)
+  expect(conflict).toMatchObject({
+    isError: true,
+    structuredContent: {
+      code: 'ENDPOINT_ROUTE_CONFLICT',
+      error: expect.stringContaining('parameters'),
+    },
+  })
+  expect(JSON.stringify(conflict)).not.toMatch(/items|private|\/api\//)
+  expect(fetch).not.toHaveBeenCalled()
+  fetch.mockRejectedValueOnce(
+    Object.assign(new Error('private'), { code: 'ENDPOINT_ROUTE_CONFLICT' }),
+  )
+  call.arguments.params.id = '42'
+  expect((await tools.callTool(call)).structuredContent).toEqual({
+    error: 'Endpoint invocation failed',
+  })
+})

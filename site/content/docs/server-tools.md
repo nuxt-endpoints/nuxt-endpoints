@@ -65,3 +65,5 @@ export function createToolsServer(trustedHeaders: Headers) {
 Create a server per authenticated caller and connect it to your host’s transport. Use credentials scoped to the destination API. The host handles authentication, tool visibility and confirmation for writes. A confirmation cannot grant resource access. The endpoint still enforces its policy.
 
 The model supplies only declared `params`, `query` and `body` fields. For this tool the arguments are `{ "params": { "id": "123" } }`. The adapter derives the input schema from validators and returns successful JSON as `structuredContent` with `status` and `body`. Review the entire successful body before exposing a route. Failure results omit response bodies, headers and exception details. Media contracts and schemas requiring external references are unsupported.
+
+When an argument would select a different route, the tool stays listed because other values may be valid. The call returns `isError: true` and `structuredContent.code: "ENDPOINT_ROUTE_CONFLICT"`. Check the arguments before retrying. The tool result omits internal route names and parameter values.

@@ -1,5 +1,6 @@
 import { getEndpointContract, invokeEndpoint, assertJsonEndpoint } from './server'
 import { toJsonSchema, isOptionalSchema, type JsonSchema } from './validator'
+import { EndpointRouteConflict } from './platform/invocation'
 import type { HttpMethod } from './contract'
 import { pathParamNames } from './path-template'
 
@@ -73,11 +74,15 @@ function describe(tool: Tool) {
   }
 }
 
-function failure(message: string, status?: number) {
+function failure(message: string, status?: number, code?: EndpointRouteConflict['code']) {
   return {
     isError: true,
     content: [{ type: 'text' as const, text: message }],
-    structuredContent: { error: message, ...(status === undefined ? {} : { status }) },
+    structuredContent: {
+      error: message,
+      ...(status === undefined ? {} : { status }),
+      ...(code && { code }),
+    },
   }
 }
 
@@ -125,7 +130,14 @@ export function createEndpointTools(selection: readonly Tool[]) {
           structuredContent,
           content: [{ type: 'text' as const, text: JSON.stringify(structuredContent) }],
         }
-      } catch {
+      } catch (error) {
+        if (error instanceof EndpointRouteConflict) {
+          return failure(
+            'The supplied path parameters could not be routed to this endpoint. Check the parameters before retrying.',
+            undefined,
+            error.code,
+          )
+        }
         return failure('Endpoint invocation failed')
       }
     },

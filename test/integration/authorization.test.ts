@@ -48,11 +48,14 @@ if (process.env.NUXT_ENDPOINTS_E2E === '1') {
     })
 
     it('checks the selected route before executing an internal request', async () => {
-      await expect($fetch('/api/route-probe')).resolves.toEqual({
+      const result = await $fetch<{ tool: unknown }>('/api/route-probe')
+      expect(result).toMatchObject({
         allowed: { id: '42' },
         conflicts: ['ENDPOINT_ROUTE_CONFLICT', 'ENDPOINT_ROUTE_CONFLICT'],
         executions: 0,
+        tool: { isError: true, structuredContent: { code: 'ENDPOINT_ROUTE_CONFLICT' } },
       })
+      expect(JSON.stringify(result.tool)).not.toMatch(/admin|lookup|42/)
       await expect($fetch('/api/lookup/admin/42')).resolves.toEqual({ other: true })
     })
 
