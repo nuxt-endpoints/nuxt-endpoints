@@ -1,3 +1,5 @@
+import { installEndpointServer } from './server'
+import type { RuntimeApp } from './platform/server-fetch'
 import endpointsOptions from '#nuxt-endpoints/options'
 import endpointRuntimeModule from '#nuxt-endpoints/runtime'
 import serverRouteConfigModule from '#nuxt-endpoints/server-route-config'
@@ -55,9 +57,10 @@ type HandlerDefinition = {
   load: () => Promise<HandlerFunction>
 }
 
-export default async function initializeEndpoints() {
+export default async function initializeEndpoints(app: RuntimeApp) {
   const options = endpointsOptions as EndpointsRuntimeOptions
-  const { handlers: endpointHandlerManifest } = await import('#nuxt-endpoints/server-handlers')
+  const { handlers: endpointHandlerManifest, routes } =
+    await import('#nuxt-endpoints/server-handlers')
   const endpointRuntime = assertValidEndpointRuntime(endpointRuntimeModule)
   const serverRouteConfig = assertValidServerRouteConfig(serverRouteConfigModule)
   const document = await initializeEndpointHandlers(
@@ -65,6 +68,7 @@ export default async function initializeEndpoints() {
     options,
     endpointRuntime,
     serverRouteConfig,
+    (entries) => installEndpointServer(app, entries, routes),
   )
   if (document) {
     setOpenApiDocument(document)
@@ -76,8 +80,10 @@ export async function initializeEndpointHandlers(
   options: EndpointsRuntimeOptions,
   runtime?: EndpointRuntime,
   serverRouteConfig?: ServerRouteConfig,
+  register?: (entries: Awaited<ReturnType<typeof extractEndpoints>>) => void,
 ) {
   const endpoints = await extractEndpoints(handlers, runtime, serverRouteConfig, options.dev)
+  register?.(endpoints)
   if (!options.openApi.enabled) {
     return undefined
   }

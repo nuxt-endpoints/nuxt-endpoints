@@ -5,6 +5,7 @@ declare module '#nuxt-endpoints/options' {
 
 declare module '#nuxt-endpoints/server-handlers' {
   export const handlers: unknown
+  export const routes: { route: string; method?: string }[]
 }
 
 declare module '#nuxt-endpoints/form-routes' {

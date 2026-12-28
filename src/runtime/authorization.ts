@@ -310,8 +310,17 @@ export function normalizeEndpointAuthorization(
   return authorization
 }
 
+// Only normalize policy denials. An application can throw its own 403 with
+// a different body and headers.
+const denials = new WeakSet<Error>()
+export function isPolicyDenial(error: unknown) {
+  return error instanceof Error && denials.has(error)
+}
+
 function rejectAuthorization(): never {
-  throw createRuntimeError({ statusCode: 403, statusMessage: 'Forbidden' })
+  const error = createRuntimeError({ statusCode: 403, statusMessage: 'Forbidden' })
+  denials.add(error)
+  throw error
 }
 
 export function throwAuthorizationContractError(message: string): never {

@@ -6,6 +6,7 @@ import {
   prepareAuthorization,
   optionalApprovalStatuses,
   throwAuthorizationFailure,
+  isPolicyDenial,
   normalizeEndpointAuthorization,
 } from './authorization'
 import type {
@@ -439,6 +440,16 @@ export class DefinedEndpoint<const DEFINITION extends EndpointDefinition> {
                 return applyEndpointResponse(event, {
                   status: error.status,
                   body,
+                  headers: withVaryOnAccept(this.negotiates, {
+                    'content-type': 'application/json',
+                  }),
+                  explicitStatus: true,
+                }) as EndpointHandlerSuccessBody<DEFINITION, unknown>
+              }
+              if (policies && isPolicyDenial(error)) {
+                return applyEndpointResponse(event, {
+                  status: 403,
+                  body: { statusCode: 403, statusMessage: 'Forbidden' },
                   headers: withVaryOnAccept(this.negotiates, {
                     'content-type': 'application/json',
                   }),

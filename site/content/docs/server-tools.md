@@ -1,0 +1,26 @@
+---
+title: Server calls
+description: Reuse selected endpoint contracts inside Nitro.
+---
+
+## Server calls
+
+Use the server-only imports inside a Nitro handler after startup. The path is a route template. The method selects the validator and response types for that method.
+
+```ts
+import { getEndpointContract, invokeEndpoint } from '#nuxt-endpoints/server'
+
+export default async function () {
+  const contract = getEndpointContract('/api/users/:id', 'GET')
+  const result = await invokeEndpoint('/api/users/:id', 'GET', {
+    params: { id: '123' },
+  })
+  return { summary: contract.definition.summary, status: result.status, body: result.body }
+}
+```
+
+`contract.validate` exposes the original params, query, headers and body validators. Inspect `contract.definition` for response validators and authorization, and `contract.serverResponseMaps` for shared responses. Keep these objects on the server.
+
+Invocation sends a fresh request through the local Nitro app. The destination runs middleware, providers, validation, guards and resource approval. Pass raw inputs so transforms run once. Supply trusted headers explicitly for each call. No incoming cookies, identity or grants are copied automatically. To replay a mutation, pass the same `idempotencyKey` each time.
+
+This API supports JSON endpoints, scalar path parameters and flat query values including repeated fields. A parameter that would select a more specific route is rejected. Use an ordinary server adapter route for these imports. Endpoint modules themselves are evaluated outside Nitro during discovery.

@@ -12,6 +12,14 @@ if (process.env.NUXT_ENDPOINTS_E2E === '1') {
       setupTimeout: 120000,
     })
 
+    it('runs authorized internal calls through the same middleware and validators', async () => {
+      await expect($fetch('/api/internal')).resolves.toEqual({
+        valid: true,
+        id: 1,
+        statuses: [200, 403, 409, 400],
+      })
+    })
+
     it('runs each method with its own authorization declaration', async () => {
       await expect($fetch('/api/resources')).resolves.toEqual({ ok: true })
       const post = (id: number) =>

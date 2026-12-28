@@ -275,6 +275,23 @@ const nuxtEndpointsModule: NuxtEndpointsModule = defineNuxtModule<EndpointsModul
         }
       })
     }
+    let routePatterns: { route: string; method?: string }[] = []
+    const serverModule = JSON.stringify(toImportPath(resolve('./runtime/server')))
+    addServerTemplate({
+      filename: '#nuxt-endpoints/server',
+      getContents: () => `export {getEndpointContract,invokeEndpoint} from ${serverModule}\n`,
+    })
+    addTypeTemplate(
+      {
+        filename: 'types/endpoints-server.d.ts',
+        getContents: () => `declare module '#nuxt-endpoints/server' {
+        type Server = import(${serverModule}).EndpointServer<import('./endpoints').EndpointRouteMap>
+        export const getEndpointContract: Server['getEndpointContract']
+        export const invokeEndpoint: Server['invokeEndpoint']
+      }\n`,
+      },
+      { nitro: true, nuxt: true },
+    )
     let endpointHandlerManifest: EndpointRouteHandler[] | undefined
     // An explicit module option resolves immediately; the convention lookup is
     // deferred to `nitro:init` so it can walk Nitro's own resolved scanDirs
@@ -322,7 +339,10 @@ const nuxtEndpointsModule: NuxtEndpointsModule = defineNuxtModule<EndpointsModul
             '[nuxt-endpoints] Endpoint handler manifest was requested before Nitro route discovery completed.',
           )
         }
-        return generateEndpointHandlerManifest(endpointHandlerManifest)
+        return (
+          generateEndpointHandlerManifest(endpointHandlerManifest) +
+          `export const routes = ${JSON.stringify(routePatterns)}\n`
+        )
       },
     })
     addServerTemplate({
@@ -442,6 +462,9 @@ const nuxtEndpointsModule: NuxtEndpointsModule = defineNuxtModule<EndpointsModul
           serverRouteConfigPathResolved = true
         }
         const serverHandlers = collectNitroRouteHandlers(nitro)
+        routePatterns = serverHandlers.flatMap(({ route, method, middleware }) =>
+          route && !middleware ? [{ route, method }] : [],
+        )
         const handlers = await composeHandlers(
           serverHandlers,
           loaders,

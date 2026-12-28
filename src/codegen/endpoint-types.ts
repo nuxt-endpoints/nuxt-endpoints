@@ -76,7 +76,7 @@ export function generateEndpointTypes(
 import type { EndpointClient, EndpointDefinitionFromRoute, EndpointHandlerReturnFromRoute, EndpointMappedClient, EndpointMappedPathCall, EndpointMappedUseClient, EndpointPathCall, EndpointRouteMapEntry, EndpointRouteMapValue, HttpMethod, UseEndpointClient, UseEndpointClientMethod, UseEndpointFormClient } from '${toImportPath(resolve('./runtime'))}'
 ${serverRouteConfigImport}
 
-type EndpointRouteMap = {
+export type EndpointRouteMap = {
 ${endpointMap}
 }
 type EndpointRouteEntry = EndpointRouteMapValue<EndpointRouteMap>
