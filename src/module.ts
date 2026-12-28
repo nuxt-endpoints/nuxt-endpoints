@@ -556,6 +556,7 @@ const nuxtEndpointsModule: NuxtEndpointsModule = defineNuxtModule<EndpointsModul
     ])
 
     addImports([
+      { from: resolve('./runtime/use-endpoint-stream'), name: 'useEndpointStream' },
       ...(nativeFetch ? [{ from: runtimeFile, name: 'buildPath' }] : []),
       { from: runtimeFile, name: '$endpoint' },
       { from: runtimeFile, name: 'useEndpoint' },

@@ -78,7 +78,22 @@ const { direct, asyncData } = await fetchEchoes()
   )
   await writeFile(
     join(smokeRoot, 'app/echo.ts'),
-    `export async function fetchEchoes() {
+    `async function checkEvents() {
+  const request = () => $endpoint('/api/events', { method:'get' })
+  const stream = useEndpointStream(request, {
+    initial: () => '',
+    reduce: (text, message) => message.event === 'delta' ? text + message.data.text : text,
+  })
+  const result = await request().stream()
+  if(result.status === 200) {
+    for await (const message of result.events) {
+      if(message.event === 'done') { const done:boolean = message.data; return done }
+    }
+  } else if(result.status === 503) { const err:'unavailable' = result.body.error; return err }
+  return stream.data.value
+}
+void checkEvents
+export async function fetchEchoes() {
   const request = $endpoint('/api/echo', {
     method: 'post',
     body: { message: 'direct-client' },
