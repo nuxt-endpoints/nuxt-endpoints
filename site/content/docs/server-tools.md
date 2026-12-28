@@ -24,3 +24,9 @@ export default async function () {
 Invocation sends a fresh request through the local Nitro app. The destination runs middleware, providers, validation, guards and resource approval. Pass raw inputs so transforms run once. Supply trusted headers explicitly for each call. No incoming cookies, identity or grants are copied automatically. To replay a mutation, pass the same `idempotencyKey` each time.
 
 This API supports JSON endpoints, scalar path parameters and flat query values including repeated fields. A parameter that would select a more specific route is rejected. Use an ordinary server adapter route for these imports. Endpoint modules themselves are evaluated outside Nitro during discovery.
+
+### Route conflicts
+
+If both `/api/users/:id` and `/api/users/me` exist, calling the first with `id: 'me'` rejects with `error.code === 'ENDPOINT_ROUTE_CONFLICT'`. Call the fixed endpoint explicitly if you intend to use it. The server error identifies the requested template and, when available, the competing route. Catch this error in your adapter to avoid an unhandled HTTP 500. Ordinary HTTP requests keep Nitro's usual routing.
+
+Nitro 3 checks the route selected by H3 in middleware. Nitro 2 checks the discovered routes with H3's router before dispatch and rejects ambiguous method fallbacks. Keep internal calls outside proxy and redirect prefixes. Those rules can run before middleware.

@@ -14,7 +14,7 @@ function setup() {
     Response.json({ url: request.url, actor: request.headers.get('Authorization') }),
   )
   installEndpointServer(
-    { fetch },
+    { localFetch: (url, init) => fetch(new Request('http://nuxt-endpoints.local' + url, init)) },
     [
       { path, method: 'get', definition, serverResponseMaps: [] },
       {
@@ -24,7 +24,7 @@ function setup() {
         serverResponseMaps: [],
       },
     ],
-    [{ route: '/api/items/me' }],
+    [{ route: path, method: 'get' }, { route: '/api/items/me' }],
   )
   return { params, fetch }
 }

@@ -20,6 +20,15 @@ if (process.env.NUXT_ENDPOINTS_E2E === '1') {
       })
     })
 
+    it('checks the selected route before executing an internal request', async () => {
+      await expect($fetch('/api/route-probe')).resolves.toEqual({
+        allowed: { id: '42' },
+        conflicts: ['ENDPOINT_ROUTE_CONFLICT', 'ENDPOINT_ROUTE_CONFLICT'],
+        executions: 0,
+      })
+      await expect($fetch('/api/lookup/admin/42')).resolves.toEqual({ other: true })
+    })
+
     it('runs each method with its own authorization declaration', async () => {
       await expect($fetch('/api/resources')).resolves.toEqual({ ok: true })
       const post = (id: number) =>
