@@ -8,6 +8,7 @@ export type EndpointRouteConfigEntry = {
   method: string
   idempotency?: { headerName: string; required: boolean }
   mediaResponse?: true
+  sse?: { names: readonly string[]; maxEventBytes: number }
   form?: EndpointFormRouteMetadata
   pagination?: EndpointRouteHandler['pagination']
 }
@@ -27,6 +28,7 @@ export function toEndpointRouteConfigEntries(
           },
         }
       : {}),
+    ...(handler.sse ? { sse: handler.sse } : {}),
     ...(handler.mediaResponse ? { mediaResponse: true as const } : {}),
     ...(handler.form ? { form: handler.form } : {}),
     ...(handler.pagination ? { pagination: handler.pagination } : {}),

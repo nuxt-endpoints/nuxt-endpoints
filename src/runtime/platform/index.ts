@@ -1,6 +1,11 @@
 // Shared platform helpers must also load during route discovery. The form
 // bridge imports server-fetch separately because it needs the live Nitro app.
-export { defineRuntimeHandler, getRuntimeMethod, getRuntimeWebRequest } from './handler'
+export {
+  defineRuntimeHandler,
+  getRuntimeMethod,
+  getRuntimeWebRequest,
+  streamSignal,
+} from './handler'
 export type { RuntimeEvent, RuntimeRouteEvent } from './handler'
 export {
   continueRuntimeRendering,

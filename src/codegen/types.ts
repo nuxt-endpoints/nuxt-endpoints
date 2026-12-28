@@ -20,6 +20,7 @@ export type EndpointRouteHandler = Omit<NitroRouteHandlerDescriptor, 'route' | '
   // Set when the route declares a media response, so the generated client
   // config can tell the fetcher not to parse this route's body.
   mediaResponse?: true
+  sse?: { names: readonly string[]; maxEventBytes: number }
   // Set when the route declares `form`. The field attributes are derived here,
   // at build time, so the client receives plain HTML attributes and no schema
   // object ever reaches the browser.

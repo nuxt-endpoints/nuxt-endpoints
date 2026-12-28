@@ -1,3 +1,4 @@
+import { readStreamResponse, type EndpointMessage, type EventSchemas } from './sse'
 import type { MergeResponseMaps } from './server-route-config'
 import { createRouter, type RadixRouter } from 'radix3'
 import type {
@@ -238,11 +239,35 @@ export type UseEndpointClientOptions<
     ? UseEndpointOptions<RESULT, DATA, DEFAULT>
     : EndpointClientOptions<ROUTE['definition']> & UseEndpointOptions<RESULT, DATA, DEFAULT>
 
+type StreamErrors<R extends EndpointRouteEntry> = Omit<
+  NormalizeResponses<R['definition']>,
+  200 | '200'
+> &
+  ServerResponsesForRoute<R>
+type EndpointStreamFeature<R extends EndpointRouteEntry> = R['definition'] extends {
+  responses: { 200: { events: infer E extends EventSchemas } }
+}
+  ? {
+      stream(options?: { signal?: AbortSignal }): Promise<
+        | { status: 200; ok: true; headers: Headers; events: AsyncIterable<EndpointMessage<E>> }
+        | (keyof StreamErrors<R> extends never ? never : EndpointResultValue<StreamErrors<R>>)
+        | EndpointFrameworkResult<
+            {
+              path: R['path']
+              method: R['method']
+              definition: Omit<R['definition'], 'responses'>
+            },
+            true
+          >
+      >
+    }
+  : {}
 export type EndpointCall<
   ROUTE extends EndpointRouteEntry,
   FEATURES extends EndpointClientFeatureOptions = DefaultEndpointClientFeatures,
 > = PromiseLike<EndpointResult<ROUTE>> &
   Pick<Promise<EndpointResult<ROUTE>>, 'catch' | 'finally'> &
+  EndpointStreamFeature<ROUTE> &
   EndpointRawCallFeature<ROUTE, FEATURES> &
   EndpointCallIdentity<ROUTE>
 
@@ -1005,6 +1030,7 @@ export type EndpointClientRouteConfig = {
    * tells the fetcher to hand back the body unread.
    */
   mediaResponse?: true
+  sse?: { names: readonly string[]; maxEventBytes: number }
   /**
    * Set when the route declares `form`. Resolved at build time, so what
    * arrives here is the page URL, the encoding, and plain HTML attributes -
@@ -1757,6 +1783,17 @@ function createEndpointCall(
   } as unknown as EndpointCallRuntimeValue
   call[endpointCallRuntimeSymbol] = callRuntime
 
+  const metadata = route.sse
+  if (metadata) {
+    call.stream = async ({ signal }: { signal?: AbortSignal } = {}) => {
+      const stream = createEndpointRequest(
+        route,
+        { ...request.options, accept: 'text/event-stream', responseType: 'stream', retry: 0 },
+        { fetcher },
+      )
+      return readStreamResponse(await stream.raw(signal), metadata, signal)
+    }
+  }
   if (features.raw) {
     call.raw = raw
   }

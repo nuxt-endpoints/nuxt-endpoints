@@ -1,3 +1,6 @@
+import { streamSignal } from './platform'
+import { streamResponder, type StreamResponder } from './sse-server'
+import { isMediaResponseContract } from './response'
 import type { MergeResponseMaps } from './server-route-config'
 import {
   assertCompatibleProviderResponses,
@@ -95,7 +98,8 @@ export type EndpointRouteEvent<DEFINITION extends EndpointDefinition = EndpointD
     readonly respond: EndpointRouteResponder<DEFINITION>
     readonly bodyMediaType: EndpointContext<DEFINITION>['bodyMediaType']
     readonly responseMediaType: EndpointContext<DEFINITION>['responseMediaType']
-  } & EndpointAuthorizationFields<DEFINITION>
+  } & EndpointAuthorizationFields<DEFINITION> &
+    StreamResponder<DEFINITION>
 
 type CapturedRouteHandler<
   DEFINITION extends EndpointDefinition,
@@ -931,7 +935,11 @@ function toEndpointRouteEvent<DEFINITION extends EndpointDefinition>(
   context: EndpointContext<DEFINITION>,
   routeDef: DEFINITION,
 ): EndpointRouteEvent<DEFINITION> {
+  const response = routeDef.responses?.[200]
   return Object.assign(context.event, {
+    ...(isMediaResponseContract(response) && response.events
+      ? { stream: streamResponder(response, streamSignal(context.event, context.request)) }
+      : {}),
     ...('authorize' in context ? { authorize: context.authorize } : {}),
     routeDef,
     validated: {

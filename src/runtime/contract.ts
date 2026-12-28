@@ -91,6 +91,8 @@ type NodeReadableStream = {
  * deliberate: taking this door means knowing what you are sending.
  */
 export type MediaResponseContract = {
+  events?: Readonly<Record<string, ValidatorSchema>>
+  maxEventBytes?: number
   /**
    * Media type sent for this status, e.g. `'text/csv'`. Required.
    *

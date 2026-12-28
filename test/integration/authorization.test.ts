@@ -12,6 +12,24 @@ if (process.env.NUXT_ENDPOINTS_E2E === '1') {
       setupTimeout: 120000,
     })
 
+    it('streams named events after authorization and keeps HTTP failures as JSON', async () => {
+      const post = (prompt: string, headers: Record<string, string> = {}) =>
+        fetch('/api/progress', {
+          method: 'POST',
+          headers: { accept: 'text/event-stream', 'content-type': 'application/json', ...headers },
+          body: JSON.stringify({ prompt }),
+        })
+      const ok = await post('こんにちは')
+      expect(ok.status).toBe(200)
+      expect(ok.headers.get('content-type')).toContain('text/event-stream')
+      expect(await ok.text()).toBe(
+        ': hello\n\nid: 1\nevent: delta\ndata: {"text":"こんにちは"}\n\nevent: done\ndata: true\n\n',
+      )
+      const busy = await post('')
+      expect(busy.status).toBe(429)
+      expect(await busy.json()).toEqual({ message: 'Slow down' })
+      expect((await post('denied', { 'x-no-tenant': '1' })).status).toBe(409)
+    })
     it('does not forward ambient identity or mutate before resource approval', async () => {
       const results = await $fetch('/api/mutate', { headers: { 'x-actor': 'owner' } })
       expect(results).toMatchObject([

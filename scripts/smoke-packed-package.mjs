@@ -175,6 +175,17 @@ export default defineEndpoint({
   )
 
   await writeFile(
+    join(smokeRoot, 'server/api/events.get.ts'),
+    `import {z} from 'zod'
+export default defineEndpoint({
+  responses:{200:{media:'text/event-stream',events:{delta:z.object({text:z.string()}),done:z.boolean()}}},
+  handler(event){
+    return event.stream(200,async function*(){yield {event:'done',data:true}})
+  }
+})
+`,
+  )
+  await writeFile(
     join(smokeRoot, 'server/api/tools.get.ts'),
     `import { createEndpointTools } from '#nuxt-endpoints/mcp'
 import { getEndpointContract } from '#nuxt-endpoints/server'

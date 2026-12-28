@@ -27,6 +27,7 @@ export const docsNavSections = [
       { label: 'Schema Libraries', to: '/docs/schema-libraries' },
       { label: 'Authorization', to: '/docs/authorization' },
       { label: 'Server calls and MCP tools', to: '/docs/server-tools' },
+      { label: 'Typed event streams', to: '/docs/event-streams' },
       { label: 'Idempotency', to: '/docs/idempotency' },
       { label: 'Low-level HTTP', to: '/docs/low-level-http' },
       { label: 'Incremental Adoption', to: '/docs/incremental-adoption' },
