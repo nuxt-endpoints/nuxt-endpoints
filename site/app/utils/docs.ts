@@ -28,7 +28,7 @@ export const docsNavSections = [
       { label: 'Authorization', to: '/docs/authorization' },
       { label: 'Server calls and MCP tools', to: '/docs/server-tools' },
       { label: 'Typed event streams', to: '/docs/event-streams' },
-      { label: 'External clients', to: '/docs/external-contracts' },
+      { label: 'External clients and testing', to: '/docs/external-contracts' },
       { label: 'Idempotency', to: '/docs/idempotency' },
       { label: 'Low-level HTTP', to: '/docs/low-level-http' },
       { label: 'Incremental Adoption', to: '/docs/incremental-adoption' },

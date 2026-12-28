@@ -314,11 +314,14 @@ export default async function () {
 import { contract } from './generated/contract/index.js'
 import { createExternalEndpointClient } from 'nuxt-endpoints/client'
 import assert from 'node:assert/strict'
+import { createEndpointTesting } from 'nuxt-endpoints/testing'
 assert.deepEqual(contract.routes.map(r=>r.path),['/api/echo'])
 const remote=createExternalEndpointClient({contract,baseURL:process.argv[2]})
 const call=remote('/api/echo',{method:'post',body:{message:'remote'}})
 assert.equal((await call).body.message,'remote')
-assert.equal((await call.raw()).status,201)
+const response = await call.raw()
+await createEndpointTesting(contract).assertEndpointResponse('/api/echo',{method:'post',response,expectedStatus:201})
+assert.equal((await response.json()).message,'remote')
 `,
   )
   run(process.execPath, ['consumer.mjs', baseURL], smokeRoot)
