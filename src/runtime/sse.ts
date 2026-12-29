@@ -19,7 +19,7 @@ export async function readStreamResponse(
   if (status >= 400 && (media === 'application/json' || media?.endsWith('+json'))) {
     return { status, ok: false, headers, body: (await response.json()) as unknown }
   }
-  await body?.cancel()
+  void body?.cancel().catch(() => {})
   throw new TypeError('Unexpected event stream response')
 }
 
@@ -40,10 +40,10 @@ export function decodeEvents(
       started = true
       return frames.next()
     },
-    async return() {
+    return() {
       if (!started) {
         started = true
-        await body.cancel().catch(() => {})
+        void body.cancel().catch(() => {})
       }
       return frames.return()
     },
@@ -62,6 +62,7 @@ async function* decodeFrames(
   signal?.addEventListener('abort', abort, { once: true })
   const decoder = new TextDecoder('utf-8', { fatal: true })
   let line: number[] = []
+  let afterCR = false
   let size = 0
   let event = ''
   let id: string | undefined
@@ -73,12 +74,16 @@ async function* decodeFrames(
       signal?.throwIfAborted()
       if (chunk.done) break
       for (const byte of chunk.value) {
+        // CR terminates a line immediately, even if the next chunk never arrives.
+        const pairedLF = afterCR && byte === 10
+        afterCR = byte === 13
+        if (pairedLF && !size) continue
         if (++size > maxEventBytes) throw new RangeError('SSE frame too large')
-        if (byte !== 10) {
+        if (pairedLF) continue
+        if (byte !== 10 && byte !== 13) {
           line.push(byte)
           continue
         }
-        if (line.at(-1) === 13) line.pop()
         const text = decoder.decode(Uint8Array.from(line))
         line = []
         if (!text) {
@@ -108,7 +113,8 @@ async function* decodeFrames(
     if (size) throw new TypeError('Interrupted SSE frame')
   } finally {
     signal?.removeEventListener('abort', abort)
-    await reader.cancel().catch(() => {})
+    // A tee can defer cancellation until its other branch finishes.
+    abort()
     reader.releaseLock()
   }
 }

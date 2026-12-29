@@ -144,3 +144,33 @@ it('preserves POST, headers, body and status narrowing with no retries', async (
   ).resolves.toMatchObject({ status: 429, body: { message: 'busy' } })
   await expect(readStreamResponse(Response.json({}), sse)).rejects.toThrow(/Unexpected/)
 })
+
+it('decodes CR-only and mixed line endings even when split across chunks', async () => {
+  const input = 'event: delta\rdata: "A"\r\revent: done\r\ndata: true\n\r\n'
+  expect(await collect(decodeEvents(split(input), sse))).toEqual([
+    { event: 'delta', data: 'A' },
+    { event: 'done', data: true },
+  ])
+})
+
+it.each([false, true])('releases one tee branch independently (started=%s)', async (started) => {
+  const [first, other] = new ReadableStream<Uint8Array>({
+    start(c) {
+      c.enqueue(new TextEncoder().encode('event: done\ndata: true\n\n'))
+    },
+  }).tee()
+  const events = decodeEvents(first, sse)
+  try {
+    if (started) await events.next()
+    await events.return()
+    expect(first.locked).toBe(false)
+    const reader = other.getReader()
+    try {
+      expect((await reader.read()).done).toBe(false)
+    } finally {
+      reader.releaseLock()
+    }
+  } finally {
+    if (!other.locked) await other.cancel()
+  }
+})
