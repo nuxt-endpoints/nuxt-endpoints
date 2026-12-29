@@ -27,6 +27,23 @@ if (process.env.NUXT_ENDPOINTS_E2E === '1') {
       })
     })
 
+    it.each([
+      ['plain', 'text/plain'],
+      ['event', 'application/vnd.example+json'],
+      ['respond', 'application/json'],
+    ])('sends matching headers and bytes for a string response (%s)', async (mode, type) => {
+      const response = await fetch('/api/string-headers?mode=' + mode)
+      const value = '東京 "test"'
+      const body = type === 'text/plain' ? value : JSON.stringify(value)
+      expect(response.status).toBe(200)
+      expect(response.headers.get('content-type')?.split(';')[0]).toBe(type)
+      if (mode !== 'plain')
+        expect(response.headers.get('content-length')).toBe(
+          String(new TextEncoder().encode(body).length),
+        )
+      expect(await response.text()).toBe(body)
+    })
+
     it('checks the selected route before executing an internal request', async () => {
       await expect($fetch('/api/route-probe')).resolves.toEqual({
         allowed: { id: '東京 + Zürich' },
