@@ -21,6 +21,10 @@ export default async function () {
 
 `contract.validate` exposes the original params, query, headers and body validators. Inspect `contract.definition` for response validators and authorization, and `contract.serverResponseMaps` for shared responses. Keep these objects on the server.
 
+Use the route template without the application prefix. For example, with `app.baseURL: '/shop/'`, call `/api/users/:id`. Nitro receives the request under `/shop/api/users/` with the supplied ID.
+
+A signal that is already aborted prevents dispatch. Cancelling after a handler has started does not roll back its side effects.
+
 Invocation sends a fresh request through the local Nitro app. The destination runs middleware, providers, validation, guards and resource approval. Pass raw inputs so transforms run once. Supply trusted headers explicitly for each call. No incoming cookies, identity or grants are copied automatically. To replay a mutation, pass the same `idempotencyKey` each time.
 
 This API supports JSON endpoints, scalar path parameters and flat query values including repeated fields. A parameter that would select a more specific route is rejected. Use an ordinary server adapter route for these imports. Endpoint modules themselves are evaluated outside Nitro during discovery.

@@ -71,9 +71,10 @@ export function installEndpointServer(
   entries: Entry[],
   routes: readonly Route[],
   forwardingRules: readonly string[] = [],
+  baseURL = '/',
 ) {
   state = {
-    fetch: createInvocationFetch(app, routes, forwardingRules),
+    fetch: createInvocationFetch(app, routes, forwardingRules, baseURL),
     entries: new Map(
       entries.map((entry) => [entry.method.toLowerCase() + ' ' + entry.path, entry]),
     ),

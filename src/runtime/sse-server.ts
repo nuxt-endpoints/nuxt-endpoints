@@ -69,7 +69,11 @@ export function isValidatedStream(value: unknown, contract: MediaResponseContrac
   return !!value && typeof value === 'object' && streams.get(value) === contract
 }
 
-export function streamResponder(contract: MediaResponseContract, signal: AbortSignal) {
+export function streamResponder(
+  contract: MediaResponseContract,
+  signal: AbortSignal,
+  onFailure?: () => void,
+) {
   const schemas = contract.events!
   return (status: 200, producer: Producer<EventSchemas>) => {
     const local = new AbortController()
@@ -133,7 +137,10 @@ export function streamResponder(contract: MediaResponseContract, signal: AbortSi
             local.signal.throwIfAborted()
             controller.enqueue(bytes)
           } catch {
-            if (!local.signal.aborted) console.error('[nuxt-endpoints] SSE producer failed')
+            if (!local.signal.aborted) {
+              console.error('[nuxt-endpoints] SSE producer failed')
+              onFailure?.()
+            }
             controller.error(new Error('SSE stream terminated'))
             await close()
           }

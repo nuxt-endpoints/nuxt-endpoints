@@ -47,3 +47,10 @@ export function streamSignal(event: RuntimeEvent, request: Request) {
   else response.once('close', () => disconnected.abort())
   return AbortSignal.any([request.signal, disconnected.signal])
 }
+
+/** H3 v1 leaves a failed Web stream open once the response has started. */
+export function terminateFailedStream(event: RuntimeEvent) {
+  if (event.req instanceof Request) return
+  const response = event.node?.res
+  if (response?.headersSent && !response.writableEnded && !response.destroyed) response.destroy()
+}
