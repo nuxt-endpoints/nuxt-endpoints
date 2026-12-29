@@ -22,15 +22,29 @@ export function prepareQueryArrays(schema: unknown) {
     const context = createJsonSchemaContext()
     const input = toJsonSchema(schema, context, { mode: 'input' })
     const schemas = context.components?.schemas ?? {}
-    const root = resolveField(input, schemas)
-    // Only unconditional properties are safe. Another union branch can
-    // accept the same key as a scalar through its catch-all validator.
-    if (!root?.properties || typeof root.properties !== 'object') return []
-    const required = Array.isArray(root.required) ? root.required : []
-    return Object.entries(root.properties).flatMap(([name, field]) =>
-      resolveField(field, schemas)?.type === 'array'
-        ? [{ name, required: required.includes(name) }]
-        : [],
+    const seen = new Set<object>()
+    const required = new Set<string>()
+    const arrays = new Map<string, boolean>()
+
+    // allOf branches apply together. Never infer a field from only one
+    // alternative of an anyOf or oneOf union.
+    function collect(value: unknown) {
+      const branch = resolveField(value, schemas)
+      if (!branch || seen.has(branch)) return
+      seen.add(branch)
+      if (Array.isArray(branch.required)) {
+        for (const key of branch.required) required.add(key)
+      }
+      for (const [name, field] of Object.entries(branch.properties ?? {})) {
+        if (arrays.get(name) !== false)
+          arrays.set(name, resolveField(field, schemas)?.type === 'array')
+      }
+      if (Array.isArray(branch.allOf)) branch.allOf.forEach(collect)
+    }
+
+    collect(input)
+    return [...arrays].flatMap(([name, isArray]) =>
+      isArray ? [{ name, required: required.has(name) }] : [],
     )
   } catch {
     // Runtime validators need not support JSON Schema conversion.

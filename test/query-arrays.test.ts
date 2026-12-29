@@ -36,3 +36,25 @@ it('resolves reused named array fields on named query objects', () => {
     filter: [],
   })
 })
+
+it('normalizes array queries from every unconditional intersection branch', () => {
+  const tags = z.object({ tag: z.array(z.string()) }).meta({ id: 'TagQuery' })
+  const query = z.intersection(
+    tags,
+    z.object({ tag: z.array(z.string()).optional(), filter: z.array(z.string()).optional() }),
+  )
+  const fields = prepareQueryArrays(query)
+  expect(query.parse(normalizeQueryArrays({ tag: 'red', filter: 'x' }, fields))).toEqual({
+    tag: ['red'],
+    filter: ['x'],
+  })
+  expect(query.parse(normalizeQueryArrays({}, fields))).toEqual({ tag: [] })
+})
+
+it('leaves conflicting definitions in intersections to the validator', () => {
+  const query = z.intersection(
+    z.object({ tag: z.string() }),
+    z.object({ tag: z.array(z.string()) }),
+  )
+  expect(prepareQueryArrays(query)).toEqual([])
+})
