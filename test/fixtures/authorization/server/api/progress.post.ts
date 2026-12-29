@@ -35,6 +35,10 @@ export default defineEndpoint({
       signal.throwIfAborted()
       yield { comment: 'hello' }
       yield { event: 'delta', data: { text }, id: '1' }
+      if (text === 'fail-after-start') {
+        await new Promise((resolve) => setTimeout(resolve, 60))
+        throw new Error('private producer failure')
+      }
       yield { event: 'done', data: true }
     })
   },
