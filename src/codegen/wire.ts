@@ -1,7 +1,13 @@
 import { createHash } from 'node:crypto'
 import { isBodyMediaTypeMap } from '../runtime/body-media-type'
 import type { EndpointDefinition } from '../runtime/contract'
-import { createResponses } from '../runtime/openapi'
+import { queryRequired } from '../runtime/query-schema'
+import type { WireResponse } from '../runtime/external'
+import {
+  declaredResponseMaps,
+  createDeclaredOpenApiResponse,
+  frameworkResponses,
+} from '../runtime/openapi'
 import { isMediaResponseContract } from '../runtime/response'
 import {
   resolveServerRouteResponseMaps,
@@ -111,21 +117,41 @@ function projectRoute({ path, method, definition: d }: WireSource, config?: Serv
         key === 'params' ||
         (key === 'body'
           ? !isOptionalSchema(v)
-          : Array.isArray(schema.required) && schema.required.length > 0),
+          : key === 'query'
+            ? queryRequired(schema as JsonSchema)
+            : Array.isArray(schema.required) && schema.required.length > 0),
     }
   }
-  const responses = Object.entries(createResponses(d, ctx, shared)).flatMap(([code, r]) => {
-    const status = Number(code)
-    const empty = [204, 205, 304].includes(status) || method === 'head'
-    const headers = Object.fromEntries(
-      Object.entries(r.headers ?? {}).map(([k, v]) => [k, project(v.schema)]),
-    )
-    return Object.entries(r.content).map(([media, v]) => ({
+  const responses: WireResponse[] = []
+  for (const map of declaredResponseMaps(d, shared)) {
+    for (const [code, response] of Object.entries(map)) {
+      const r = createDeclaredOpenApiResponse(response, ctx)
+      const status = Number(code)
+      const empty = [204, 205, 304].includes(status) || method === 'head'
+      const headers = Object.fromEntries(
+        Object.entries(r.headers ?? {}).map(([k, v]) => [k, project(v.schema)]),
+      )
+      const optionalHeaders =
+        typeof response === 'object' && response && 'headers' in response
+          ? Object.entries(response.headers ?? {})
+              .filter(([, schema]) => isOptionalSchema(schema))
+              .map(([name]) => name)
+          : []
+      for (const [media, v] of Object.entries(r.content))
+        responses.push({
+          status,
+          headers,
+          ...(optionalHeaders.length ? { optionalHeaders } : {}),
+          ...(empty ? {} : { media, schema: project(v.schema) }),
+        })
+    }
+  }
+  for (const { status, mediaType, schema } of frameworkResponses(d))
+    responses.push({
       status,
-      headers,
-      ...(empty ? {} : { media, schema: project(v.schema) }),
-    }))
-  })
+      headers: {},
+      ...(method === 'head' ? {} : { media: mediaType, schema: project(schema) }),
+    })
   return { path, method, name: d.name, input, responses, idempotency: d.idempotency }
 }
 

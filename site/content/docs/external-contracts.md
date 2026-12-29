@@ -23,6 +23,8 @@ export default defineNuxtConfig({
 })
 ```
 
+The client trusts the service to return JSON matching the declared schema. It checks HTTP status and media type and parses JSON, but does not validate the decoded body. Validate untrusted responses separately. Set the idempotency key through `idempotencyKey`. The per-request credentials callback cannot override this header.
+
 Run Nuxt prepare or build. Use an empty directory dedicated to the generated package. Install that directory as a local dependency or distribute it through your package registry. Review the generated schemas before distribution. The package contains a manifest, JavaScript metadata and structural TypeScript declarations. No handler, credential provider or policy runs in the consumer.
 
 Format 1 supports explicit JSON responses, empty HTTP statuses, flat path and query parameters, headers, idempotency and declared shared failures. Dates described as date-time strings travel as strings. Use explicit schemas instead of inferred handler output. Media, pagination, forms, references and unsupported schema keywords fail export. A generated fingerprint identifies the selected contract. It does not check compatibility with a deployed service.

@@ -1,3 +1,4 @@
+import { publishWirePackage } from './codegen/publish-wire'
 import { generateWirePackage, type WireSource, type ContractExportOptions } from './codegen/wire'
 import { validateServerRouteConfig, type ServerRouteConfig } from './runtime/server-route-config'
 import { streamMetadata } from './runtime/sse-server'
@@ -504,17 +505,7 @@ const nuxtEndpointsModule: NuxtEndpointsModule = defineNuxtModule<EndpointsModul
           }
           const files = generateWirePackage(exportOptions, sources, config)
           const dir = resolvePath(nuxt.options.rootDir, exportOptions.outputDir)
-          const existing: string[] = await fsp
-            .readdir(dir)
-            .catch((error: NodeJS.ErrnoException) => {
-              if (error.code === 'ENOENT') return []
-              throw error
-            })
-          if (existing.length && !existing.includes('.nuxt-endpoints-generated'))
-            throw new TypeError('Use an empty, dedicated outputDir for contractExport')
-          await writeGenerated(join(dir, '.nuxt-endpoints-generated'), '1\n')
-          for (const [file, contents] of Object.entries(files))
-            await writeGenerated(join(dir, file), contents)
+          await publishWirePackage(dir, files)
         }
         if (nativeFetch) {
           const nextProjections = new Map<string, { method: string; file: string }[]>()

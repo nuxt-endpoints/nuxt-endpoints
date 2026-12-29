@@ -360,24 +360,28 @@ function createRequestBody(
   }
 }
 
-export function createResponses(
+// Preserve each producer until the final projection. OpenAPI groups by status,
+// whereas wire consumers must pair a body with that producer's headers.
+export function declaredResponseMaps(
   definition: EndpointDefinition,
-  schemaContext: JsonSchemaConversionContext,
-  serverResponseMaps: readonly EndpointResponsesContract[] = [],
-): OpenApiOperation['responses'] {
+  serverResponseMaps: readonly EndpointResponsesContract[],
+) {
   const responses = normalizeResponses(definition)
-  const generated = Object.fromEntries(
-    Object.entries(responses).map(([status, response]) => {
-      return [status, createDeclaredOpenApiResponse(response, schemaContext)]
-    }),
-  ) as OpenApiOperation['responses']
-
   const middleware = Object.fromEntries(
     Object.entries(definition.middlewareResponses ?? {}).filter(
       ([status]) => !(status in responses) && !serverResponseMaps.some((map) => status in map),
     ),
   )
-  for (const responseMap of [middleware, ...serverResponseMaps]) {
+  return [responses, middleware, ...serverResponseMaps]
+}
+
+export function createResponses(
+  definition: EndpointDefinition,
+  schemaContext: JsonSchemaConversionContext,
+  serverResponseMaps: readonly EndpointResponsesContract[] = [],
+): OpenApiOperation['responses'] {
+  const generated: OpenApiOperation['responses'] = {}
+  for (const responseMap of declaredResponseMaps(definition, serverResponseMaps)) {
     for (const [status, response] of Object.entries(responseMap)) {
       mergeOpenApiResponse(
         generated,
@@ -410,7 +414,7 @@ export function createResponses(
   return generated
 }
 
-function createDeclaredOpenApiResponse(
+export function createDeclaredOpenApiResponse(
   response: ResponseContract,
   schemaContext: JsonSchemaConversionContext,
 ): OpenApiResponse {
@@ -491,7 +495,7 @@ type FrameworkResponse = {
  * declare those statuses in the contract - where they merge with these rather
  * than being hidden by them.
  */
-function frameworkResponses(definition: EndpointDefinition): readonly FrameworkResponse[] {
+export function frameworkResponses(definition: EndpointDefinition): readonly FrameworkResponse[] {
   const responses: FrameworkResponse[] = []
 
   if (definition.params || definition.query || definition.headers || definition.body) {
