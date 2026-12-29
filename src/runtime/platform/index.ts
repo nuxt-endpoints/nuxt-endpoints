@@ -21,6 +21,7 @@ export {
 export {
   createRuntimeError,
   getRuntimeErrorStatus,
+  getRuntimeResponseHeader,
   setRuntimeResponseHeaders,
   setRuntimeResponseStatus,
 } from './response'

@@ -44,6 +44,7 @@ import {
   getRuntimeParams,
   getRuntimeQuery,
   getRuntimeRequestHeaders,
+  getRuntimeResponseHeader,
   getRuntimeWebRequest,
   readRuntimeBinaryBody,
   readRuntimeBody,
@@ -419,26 +420,7 @@ export class DefinedEndpoint<const DEFINITION extends EndpointDefinition> {
         }
         assertSupportedResponseBody(response.body)
       }
-      // H3 treats bare strings as text. Encode only declared JSON strings,
-      // after validation, wrappers and replay storage have seen the typed value.
-      if (typeof response.body === 'string') {
-        const contract = getResponseContract(this.definition, response.status)
-        if (contract && !isMediaResponseContract(contract)) {
-          const type = Object.entries(response.headers ?? {}).find(
-            ([name]) => name.toLowerCase() === 'content-type',
-          )
-          if (!type || isJsonMediaType(type[1])) {
-            response = {
-              ...response,
-              body: JSON.stringify(response.body),
-              headers: type
-                ? response.headers
-                : { ...response.headers, 'content-type': 'application/json' },
-            }
-          }
-        }
-      }
-      return applyEndpointResponse(event, response) as EndpointHandlerSuccessBody<
+      return applyEndpointResponse(event, response, this.definition) as EndpointHandlerSuccessBody<
         DEFINITION,
         unknown
       >
@@ -1713,7 +1695,11 @@ export function normalizeRouteIdentity(identity: EndpointRouteIdentity): Endpoin
   return { method: identity.method.toLowerCase(), routeTemplate: identity.routeTemplate }
 }
 
-function applyEndpointResponse(event: RuntimeEvent, response: EndpointRuntimeResponse): unknown {
+function applyEndpointResponse(
+  event: RuntimeEvent,
+  response: EndpointRuntimeResponse,
+  definition?: EndpointDefinition,
+): unknown {
   if (response.explicitStatus) {
     setRuntimeResponseStatus(event, response.status)
   }
@@ -1721,6 +1707,22 @@ function applyEndpointResponse(event: RuntimeEvent, response: EndpointRuntimeRes
     setRuntimeResponseHeaders(event, { ...response.headers })
   }
   const { body } = response
+  // H3 sends bare strings as text. Only encode declared JSON strings, after
+  // respond() headers have taken precedence over headers set on the event.
+  if (typeof body === 'string' && definition && response.status !== 204) {
+    const contract = getResponseContract(definition, response.status)
+    if (contract && !isMediaResponseContract(contract)) {
+      const type = getRuntimeResponseHeader(event, 'content-type')
+      if (type && !isJsonMediaType(type)) return body
+      const json = JSON.stringify(body)
+      if (!type) setRuntimeResponseHeaders(event, { 'content-type': 'application/json' })
+      if (getRuntimeResponseHeader(event, 'content-length') !== undefined)
+        setRuntimeResponseHeaders(event, {
+          'content-length': String(new TextEncoder().encode(json).byteLength),
+        })
+      return json
+    }
+  }
   if (!response.explicitStatus || response.status !== 204) return body
 
   const stream = body instanceof Response ? body.body : body
