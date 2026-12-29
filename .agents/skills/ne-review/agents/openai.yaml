@@ -1,0 +1,4 @@
+interface:
+  display_name: 'Nuxt Endpoints Review'
+  short_description: 'Review Nuxt Endpoints changes and verify regressions'
+  default_prompt: 'Use $ne-review to review this change against its target branch and verify the highest-risk behavior.'
