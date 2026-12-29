@@ -41,6 +41,12 @@ export default defineEndpoint({
 The same `defineEndpoint` call works on Nitro 2 and [Nitro 3](/docs/getting-started#nitro-3).
 If you access the underlying H3 event directly, Nitro 2 uses H3 1 and Nitro 3 uses H3 2.
 
+For query fields that the input schema identifies as arrays, send one key per item.
+For example, `?tag=red` yields `['red']` and `?tag=red&tag=blue` yields `['red', 'blue']`.
+With no key, required arrays receive `[]` and optional arrays stay absent. Use
+`z.array(z.string()).min(1)` to reject a missing or empty list. Fields that also
+accept scalars keep the original query representation.
+
 The optional name creates a typed shorthand for the same HTTP request:
 
 ```ts

@@ -23,6 +23,8 @@ export default async function () {
 
 Use the route template without the application prefix. For example, with `app.baseURL: '/shop/'`, call `/api/users/:id`. Nitro receives the request under `/shop/api/users/` with the supplied ID.
 
+For a top-level query field declared as an array, one occurrence becomes a one-element array. An empty array and an omitted key have the same URL. A missing required array becomes `[]` before validation. Use a minimum length of one to require a value. A missing optional array stays absent so schema defaults still apply.
+
 A signal that is already aborted prevents dispatch. Cancelling after a handler has started does not roll back its side effects.
 
 Invocation sends a fresh request through the local Nitro app. The destination runs middleware, providers, validation, guards and resource approval. Pass raw inputs so transforms run once. Supply trusted headers explicitly for each call. No incoming cookies, identity or grants are copied automatically. To replay a mutation, pass the same `idempotencyKey` each time.

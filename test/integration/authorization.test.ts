@@ -20,6 +20,15 @@ if (process.env.NUXT_ENDPOINTS_E2E === '1') {
       })
     })
 
+    it('preserves array query shape across internal and direct HTTP calls', async () => {
+      await expect($fetch('/api/tag-probe')).resolves.toEqual([[], ['red'], ['red', 'blue']])
+      await expect($fetch('/api/tags?tag=red&filter=x')).resolves.toEqual({
+        tag: ['red'],
+        filter: ['x'],
+      })
+      await expect($fetch('/api/tags')).resolves.toEqual({ tag: [] })
+    })
+
     it('round trips a JSON-only media map and a declared string response', async () => {
       await expect($fetch('/api/json-probe')).resolves.toEqual({
         text: 'hello "world"',

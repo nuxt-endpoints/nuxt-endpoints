@@ -86,6 +86,7 @@ import type {
   EndpointValidationFailure,
   EndpointValidationSource,
 } from './validation-error'
+import { normalizeQueryArrays, prepareQueryArrays } from './query-arrays'
 import { parseValidator } from './validator'
 import type { ValidationIssue, ValidatorSchema } from './validator'
 
@@ -341,12 +342,14 @@ export class DefinedEndpoint<const DEFINITION extends EndpointDefinition> {
         })
       : undefined
 
+    const queryArrays = prepareQueryArrays(this.definition.query)
     const handle = async (
       event: RuntimeEvent,
     ): Promise<EndpointHandlerSuccessBody<DEFINITION, unknown>> => {
       const contextResult = await buildContext(
         this.definition,
         event,
+        queryArrays,
         idempotencyOptions?.headerName,
         this.offeredMediaTypes,
         this.negotiates,
@@ -1253,6 +1256,7 @@ export function defineEndpointHandler<const DEFINITION extends EndpointDefinitio
 async function buildContext<DEFINITION extends EndpointDefinition>(
   definition: DEFINITION,
   event: RuntimeEvent,
+  queryArrays: ReturnType<typeof prepareQueryArrays>,
   excludedHeaderName?: string,
   offeredMediaTypes: readonly string[] = [],
   negotiates = false,
@@ -1287,7 +1291,10 @@ async function buildContext<DEFINITION extends EndpointDefinition>(
   const params = await parsePart(definition.params, getRuntimeParams(event))
   if (!params.success) return validationFailure(event, 'params', params.issues)
 
-  const query = await parsePart(definition.query, getRuntimeQuery(event))
+  const query = await parsePart(
+    definition.query,
+    normalizeQueryArrays(getRuntimeQuery(event), queryArrays),
+  )
   if (!query.success) return validationFailure(event, 'query', query.issues)
 
   const headers = await parsePart(
