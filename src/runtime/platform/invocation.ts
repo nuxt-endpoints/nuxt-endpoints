@@ -1,5 +1,4 @@
 import * as h3 from '#nuxt-endpoints/h3'
-import type { H3Event, RouterMethod } from 'h3'
 import { runtimeServerFetch, type RuntimeApp } from './server-fetch'
 import type { RuntimeMiddleware } from './middleware'
 
@@ -49,23 +48,36 @@ export const verifyInvocation: RuntimeMiddleware = async (event, next) => {
   return next()
 }
 
+// The host can resolve 'h3' to v2 during type checking. Keep the v1-only
+// probe local instead of treating it as a full event from the host.
+type LegacyProbe = {
+  path: string
+  method: string
+  context: { matchedRoute?: { path: string } }
+}
+type LegacyRouter = {
+  use(path: string, handler: ReturnType<typeof h3.defineEventHandler>, method?: string): void
+  handler(event: LegacyProbe): unknown
+}
+
 // H3 v1 selects the handler *after* middleware. Register inert handlers in
 // Nitro order so H3 itself resolves precedence, wildcards and method fallback.
 function legacyMatcher(routes: readonly Route[]) {
-  const createRouter: typeof h3.createRouter = Reflect.get(h3, 'createRouter')
-  const router = createRouter()
+  const createRouter: unknown = Reflect.get(h3, 'createRouter')
+  if (typeof createRouter !== 'function') throw new Error('[nuxt-endpoints] H3 router unavailable.')
+  const router: LegacyRouter = createRouter()
   for (const { route, method } of routes) {
     router.use(
       route,
       h3.defineEventHandler(() => route),
-      method as RouterMethod,
+      method,
     )
   }
   return async (target: Target, url: string) => {
     // H3 decodes the pathname before routing. Path parameters containing
     // literal percent signs or slashes were already rejected by targetPath.
     const path = decodeURIComponent(url)
-    const event = { path, method: target.method.toUpperCase(), context: {} } as H3Event
+    const event: LegacyProbe = { path, method: target.method.toUpperCase(), context: {} }
     const selected: unknown = await router.handler(event)
     // A method fallback can leave params from a different route in context.
     const matched = event.context.matchedRoute?.path
