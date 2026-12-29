@@ -116,3 +116,5 @@ await installEndpointMocks(page, mocks, origin, 'error')
 ```
 
 Install MSW or Playwright only in the test project that uses it. The adapters default to bypassing unmatched requests. Pass `'error'` for strict matching on the supplied origin. Page routing covers browser requests. Block service workers in the browser context if they intercept those requests. For SSR, intercept inside the Node process or run a test server.
+
+Mock body matching supports JSON requests. Requests with non-JSON bodies follow the unmatched policy. When a strict match or a resolver fails, the Playwright adapter logs the cause in the test process and aborts the browser request. A bypassed request continues to the next handler.

@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { generateWirePackage } from '../src/codegen/wire'
 import { definePolicy } from '../src/runtime/authorization'
 import type { WireContract } from '../src/runtime/external'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { http, passthrough } from 'msw'
 import { setupServer } from 'msw/node'
 import { chromium } from 'playwright-core'
@@ -123,6 +123,19 @@ it.runIf(process.env.NUXT_ENDPOINTS_BROWSER_E2E === '1')(
         const response = await page.goto(origin + '/items/' + id)
         expect(await response?.json()).toBe(value)
       }
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+      try {
+        await installEndpointMocks(page, [], origin, 'error')
+        await expect(page.goto(origin + '/missing', { timeout: 5000 })).rejects.toThrow(
+          /net::ERR_FAILED/,
+        )
+        expect(log).toHaveBeenCalledWith(
+          '[nuxt-endpoints] Mock resolution failed',
+          expect.objectContaining({ message: expect.stringContaining('Unmatched endpoint mock') }),
+        )
+      } finally {
+        log.mockRestore()
+      }
     } finally {
       await browser.close()
     }
@@ -211,4 +224,48 @@ it('supports union types, optional mock headers and explicit content types', asy
       response: Response.json(false, { headers: { 'content-type': type } }),
     }),
   ).rejects.toThrow(/response body/)
+})
+
+it('checks exported ULIDs and only considers own JSON properties', async () => {
+  const route = { path: '/ids', method: 'get' }
+  const files = generateWirePackage(
+    { enabled: true, outputDir: 'out', packageName: 'example', include: [route] },
+    [
+      {
+        ...route,
+        definition: {
+          responses: { 200: z.object({ id: z.ulid(), constructor: z.string().optional() }) },
+        },
+      },
+    ],
+  )
+  const wire = JSON.parse(files['index.d.ts'].split('contract: ')[1]!) as WireContract
+  const { assertEndpointResponse } = createEndpointTesting(wire)
+  const check = (body: unknown) =>
+    assertEndpointResponse(route.path, { method: route.method, response: Response.json(body) })
+  const id = '01ARZ3NDEKTSV4RRFFQ69G5FAV'
+  await check({ id })
+  await check({ id, constructor: 'own' })
+  await expect(check({ id, constructor: 1 })).rejects.toThrow(/constructor/)
+  await expect(check({ id: 'not-a-ulid' })).rejects.toThrow(/Invalid response body/)
+})
+
+it('leaves form bodies untouched in bypass mode and rejects them in strict mode', async () => {
+  const mock = {
+    route: { ...contract.routes[0], method: 'post' },
+    options: { body: { id: 'x' }, response: { status: 404, body: 'missing' } },
+  }
+  const form = new Request(origin + '/items/1', {
+    method: 'POST',
+    body: new URLSearchParams({ id: 'x' }),
+  })
+  expect(await resolveEndpointMock([mock], form, 'bypass')).toBeUndefined()
+  await expect(resolveEndpointMock([mock], form, 'error')).rejects.toThrow(/Unmatched/)
+  expect(await form.text()).toBe('id=x')
+  const json = new Request(origin + '/items/1', {
+    method: 'POST',
+    headers: { 'content-type': 'application/vendor+json; charset=utf-8' },
+    body: JSON.stringify({ id: 'x' }),
+  })
+  expect((await resolveEndpointMock([mock], json))?.status).toBe(404)
 })

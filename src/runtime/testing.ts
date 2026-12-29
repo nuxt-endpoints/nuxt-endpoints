@@ -1,5 +1,6 @@
 import { Ajv2020 } from 'ajv/dist/2020.js'
 import addFormats from 'ajv-formats'
+import { isJsonMediaType } from './response'
 import {
   assertWireContract,
   responseContracts,
@@ -38,8 +39,15 @@ type Choice<T> =
   | { response?: never; resolve: (input: RawInput) => T | Promise<T> }
 type Conditions = { params?: unknown; query?: unknown; headers?: unknown; body?: unknown }
 export type EndpointMock = { route: WireRoute; options: Conditions & Choice<Reply> }
-const ajv = new Ajv2020({ strict: true, strictRequired: false, allowUnionTypes: true })
+const ajv = new Ajv2020({
+  strict: true,
+  strictRequired: false,
+  allowUnionTypes: true,
+  ownProperties: true,
+})
 addFormats(ajv)
+// Match the Crockford base32 alphabet emitted by Zod's ULID schema.
+ajv.addFormat('ulid', /^[0-9A-HJKMNP-TV-Z]{26}$/i)
 function validationError(schema: object, value: unknown, field: string) {
   if (!Object.keys(schema).length) throw new TypeError('Missing wire schema for ' + field)
   const check = ajv.compile(schema)
@@ -163,6 +171,8 @@ export async function resolveEndpointMock(
 ) {
   const { pathname, searchParams: query } = new URL(request.url)
   const { headers } = request
+  const contentType = headers.get('content-type')
+  const nonJsonBody = request.body && contentType && !isJsonMediaType(contentType)
   let read: Promise<unknown> | undefined
   const body = () =>
     (read ??= request
@@ -172,7 +182,7 @@ export async function resolveEndpointMock(
   const candidates = []
   for (const mock of mocks) {
     const { route, options: o } = mock
-    if (route.method !== request.method.toLowerCase()) continue
+    if (nonJsonBody || route.method !== request.method.toLowerCase()) continue
     const params = matchPath(route.path, pathname)
     if (
       !params ||

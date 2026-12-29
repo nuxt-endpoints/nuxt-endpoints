@@ -7,6 +7,7 @@ type BrowserRoute = {
     allHeaders(): Promise<Record<string, string>>
     postData(): string | null
   }
+  abort(): Promise<void>
   fallback(): Promise<void>
   fulfill(options: { status: number; headers: Record<string, string>; body: string }): Promise<void>
 }
@@ -19,16 +20,23 @@ export async function installEndpointMocks(
   unmatched: 'bypass' | 'error' = 'bypass',
 ) {
   await page.route(new URL(origin).origin + '/**', async (route) => {
-    const r = route.request()
-    const response = await resolveEndpointMock(
-      mocks,
-      new Request(r.url(), {
-        method: r.method(),
-        headers: await r.allHeaders(),
-        body: r.postData(),
-      }),
-      unmatched,
-    )
+    let response: Response | undefined
+    try {
+      const r = route.request()
+      response = await resolveEndpointMock(
+        mocks,
+        new Request(r.url(), {
+          method: r.method(),
+          headers: await r.allHeaders(),
+          body: r.postData(),
+        }),
+        unmatched,
+      )
+    } catch (error) {
+      // Rejecting a Playwright route handler alone leaves the browser waiting.
+      console.error('[nuxt-endpoints] Mock resolution failed', error)
+      return route.abort()
+    }
     if (!response) return route.fallback()
     await route.fulfill({
       status: response.status,
