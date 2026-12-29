@@ -10,6 +10,7 @@ export {
 } from './middleware'
 export type { RuntimeMiddlewareNext, RuntimeMiddlewareResult } from './middleware'
 export {
+  getRuntimeParams,
   getRuntimeQuery,
   getRuntimeRequestHeaders,
   readRuntimeBinaryBody,

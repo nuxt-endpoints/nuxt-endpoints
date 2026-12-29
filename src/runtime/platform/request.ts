@@ -3,8 +3,23 @@
 // h3 v2's `defineValidatedHandler` executes body/headers/query validation
 // itself. What it cannot hold yet, and what can never move, is laid out in
 // README.md.
-import { getHeaders, getQuery, readBody, readFormData, readRawBody } from '#nuxt-endpoints/h3'
+import {
+  getHeaders,
+  getQuery,
+  getRouterParams,
+  readBody,
+  readFormData,
+  readRawBody,
+} from '#nuxt-endpoints/h3'
 import type { RuntimeEvent } from './handler'
+
+// H3 v1 decodes the pathname before matching. H3 v2 keeps encoded
+// segments in context, so request decoding only after the route is selected.
+export function getRuntimeParams(event: RuntimeEvent): unknown {
+  return event.req instanceof Request
+    ? getRouterParams(event, { decode: true })
+    : (event.context.params ?? {})
+}
 
 export function getRuntimeQuery(event: RuntimeEvent): unknown {
   return getQuery(event)
