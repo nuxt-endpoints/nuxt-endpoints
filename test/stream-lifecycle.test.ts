@@ -1,4 +1,4 @@
-import { effectScope, watch } from 'vue'
+import { effectScope, ref, watch } from 'vue'
 import { expect, it, vi } from 'vitest'
 import { useEndpointStream } from '../src/runtime/use-endpoint-stream'
 
@@ -103,4 +103,25 @@ it('discards stale callback results and cancels streams arriving after disposal'
   third.scope.stop()
   await start
   expect(close).toHaveBeenCalledOnce()
+})
+
+it('keeps a Ref as reducer state without unwrapping or modifying it on restart', async () => {
+  const scope = effectScope()
+  const first = ref(0)
+  const second = ref(1)
+  const initial = vi.fn(() => second).mockReturnValueOnce(first)
+  const stream = scope.run(() =>
+    useEndpointStream(
+      () => ({ stream: async (): Promise<Reply> => ({ status: 429, body: 'busy' }) }),
+      { initial, reduce: (state) => state },
+    ),
+  )!
+  try {
+    expect(stream.data.value).toBe(first)
+    await stream.start()
+    expect(stream.data.value).toBe(second)
+    expect(first.value).toBe(0)
+  } finally {
+    scope.stop()
+  }
 })
