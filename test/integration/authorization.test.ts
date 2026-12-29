@@ -1,8 +1,9 @@
+import { createExternalEndpointClient, type WireContract } from '../../src/runtime/external'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 if (process.env.NUXT_ENDPOINTS_E2E === '1') {
-  const { fetch, setup, $fetch } = await import('@nuxt/test-utils/e2e')
+  const { fetch, setup, $fetch, url } = await import('@nuxt/test-utils/e2e')
 
   describe('authorization Nuxt integration', async () => {
     await setup({
@@ -90,6 +91,40 @@ if (process.env.NUXT_ENDPOINTS_E2E === '1') {
         { isError: true, structuredContent: { error: 'Invalid tool arguments' } },
         { isError: true, structuredContent: { error: 'Unknown tool' } },
       ])
+    })
+
+    it('preserves array query shape across internal and direct HTTP calls', async () => {
+      await expect($fetch('/api/tag-probe')).resolves.toEqual(
+        [[], ['red'], ['red', 'blue']].map((tag) => ({
+          direct: tag,
+          tool: { status: 200, body: { tag } },
+        })),
+      )
+      await expect($fetch('/api/tags?tag=red&filter=x')).resolves.toEqual({
+        tag: ['red'],
+        filter: ['x'],
+      })
+      await expect($fetch('/api/tags')).resolves.toEqual({ tag: [] })
+    })
+
+    it('sends array queries through the exported contract to the real server', async () => {
+      const file = new URL('../fixtures/authorization/.nuxt/contract/index.js', import.meta.url)
+      const { contract } = (await import(/* @vite-ignore */ file.href)) as {
+        contract: WireContract
+      }
+      const routes = contract.routes.filter(
+        (r): r is typeof r & { path: '/api/tags'; method: 'get' } =>
+          r.path === '/api/tags' && r.method === 'get',
+      )
+      const client = createExternalEndpointClient({
+        contract: { ...contract, routes },
+        baseURL: url('/'),
+      })
+      for (const tag of [[], ['red'], ['red', 'blue']]) {
+        await expect(
+          Promise.resolve(client('/api/tags', { method: 'get', query: { tag } })),
+        ).resolves.toMatchObject({ status: 200, body: { tag } })
+      }
     })
 
     it('round trips a JSON-only media map and a declared string response', async () => {

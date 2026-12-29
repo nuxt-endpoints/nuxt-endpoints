@@ -16,7 +16,9 @@ export function useEndpointStream<R extends StreamResult, S>(
   start: () => Promise<void>
   stop: () => void
 } {
-  const data = shallowRef<S>(options.initial())
+  // shallowRef(ref) returns its argument. Assign after construction to preserve S.
+  const data = shallowRef<S>() as ShallowRef<S>
+  data.value = options.initial()
   const state = shallowRef<'idle' | 'connecting' | 'streaming' | 'complete' | 'stopped' | 'error'>(
     'idle',
   )

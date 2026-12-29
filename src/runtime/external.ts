@@ -75,11 +75,15 @@ type ExternalClient<R extends WireRoute> = (<
   ) => Call<T>
 }
 
+function mediaType(value: string | null) {
+  return value?.split(';', 1)[0]?.trim().toLowerCase()
+}
+
 export function responseContract(route: WireRoute, response: Response) {
-  const media = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase()
+  const media = mediaType(response.headers.get('content-type'))
   const candidates = route.responses.filter((r) => r.status === response.status)
   if (!candidates.length) throw new TypeError('Undeclared HTTP status ' + response.status)
-  const match = candidates.find((r) => !r.media || r.media.toLowerCase() === media)
+  const match = candidates.find((r) => !r.media || mediaType(r.media) === media)
   if (!match) throw new TypeError('Unexpected Content-Type for HTTP ' + response.status)
   return match
 }
@@ -126,7 +130,9 @@ export function createExternalEndpointClient<const C extends WireContract>(optio
       route.input.headers?.schema as { properties?: Record<string, unknown> } | undefined
     )?.properties
     const allowed = new Set(Object.keys(declared ?? {}).map((k) => k.toLowerCase()))
-    for (const name of new Headers(input.headers as HeadersInit).keys())
+    // Dispatch is lazy. Keep the exact header snapshot that passed the allowlist.
+    const requestHeaders = new Headers(input.headers as HeadersInit)
+    for (const name of requestHeaders.keys())
       if (!allowed.has(name)) throw new TypeError('Undeclared request header: ' + name)
     for (const key of ['body', 'params', 'query'])
       if (input[key] !== undefined && !Object.hasOwn(route.input, key))
@@ -176,7 +182,7 @@ export function createExternalEndpointClient<const C extends WireContract>(optio
     }
     const request = createEndpointRequest(
       { ...route, method: route.method as Parameters<typeof createEndpointRequest>[0]['method'] },
-      input,
+      { ...input, headers: requestHeaders },
       {
         fetcher: Object.assign(
           async () => {

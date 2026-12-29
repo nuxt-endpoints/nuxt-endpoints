@@ -173,3 +173,42 @@ it('publishes complete generations and refuses to replace unrelated files', asyn
     await rm(root, { recursive: true, force: true })
   }
 })
+
+it('dispatches the checked header snapshot and compares media types without parameters', async () => {
+  const fetch = vi.fn(async (_url: URL | RequestInfo, _init?: RequestInit) =>
+    Response.json(true, { headers: { 'content-type': 'application/json; charset=utf-8' } }),
+  )
+  const client = createExternalEndpointClient({
+    baseURL,
+    fetch,
+    contract: {
+      ...contract,
+      routes: [
+        {
+          path: '/items',
+          method: 'get',
+          input: {
+            headers: {
+              required: true,
+              schema: {
+                type: 'object',
+                properties: { 'x-actor': { type: 'string' } },
+                required: ['x-actor'],
+              },
+            },
+          },
+          responses: [{ ...route.responses[0], media: 'Application/JSON; charset=utf-8' }],
+        },
+      ],
+    },
+  })
+  const headers: Record<string, string> & { 'x-actor': string } = { 'x-actor': 'original' }
+  const call = client('/items', { method: 'get', headers })
+  headers['x-actor'] = 'later'
+  headers['x-extra'] = 'undeclared'
+  expect(() => client('/items', { method: 'get', headers })).toThrow(/Undeclared/)
+  expect((await call).body).toBe(true)
+  const sent = new Headers(fetch.mock.calls[0]?.[1]?.headers)
+  expect(sent.get('x-actor')).toBe('original')
+  expect(sent.has('x-extra')).toBe(false)
+})
