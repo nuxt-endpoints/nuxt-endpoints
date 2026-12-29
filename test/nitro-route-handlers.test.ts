@@ -22,3 +22,22 @@ describe('collectNitroRouteHandlers', () => {
     ).toEqual([scannedHandler, configuredHandler])
   })
 })
+
+it('only includes handlers active for the current Nitro mode or preset', () => {
+  const scannedHandlers = [
+    { handler: 'local', env: 'dev' },
+    { handler: 'release', env: 'prod' },
+    { handler: 'render', env: 'prerender' },
+  ]
+  const handlers = [
+    { handler: 'preset', env: ['node-server', 'dev'] },
+    { handler: 'all', env: [] },
+  ]
+  const active = (dev: boolean, preset: string) =>
+    collectNitroRouteHandlers({ scannedHandlers, options: { handlers, dev, preset } }).map(
+      (h) => h.handler,
+    )
+  expect(active(false, 'node-server')).toEqual(['release', 'preset', 'all'])
+  expect(active(true, 'nitro-dev')).toEqual(['local', 'preset', 'all'])
+  expect(active(false, 'nitro-prerender')).toEqual(['release', 'render', 'all'])
+})
