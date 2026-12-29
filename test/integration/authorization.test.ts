@@ -77,13 +77,19 @@ if (process.env.NUXT_ENDPOINTS_E2E === '1') {
     it('checks the selected route before executing an internal request', async () => {
       const result = await $fetch<{ tool: unknown }>('/api/route-probe')
       expect(result).toMatchObject({
-        allowed: { id: '42' },
+        allowed: { id: '東京 + Zürich' },
         conflicts: ['ENDPOINT_ROUTE_CONFLICT', 'ENDPOINT_ROUTE_CONFLICT'],
         executions: 0,
         tool: { isError: true, structuredContent: { code: 'ENDPOINT_ROUTE_CONFLICT' } },
       })
       expect(JSON.stringify(result.tool)).not.toMatch(/admin|lookup|42/)
       await expect($fetch('/api/lookup/admin/42')).resolves.toEqual({ other: true })
+    })
+
+    it('decodes path parameters after routing without turning an encoded slash into a separator', async () => {
+      const id = '東京 + Zürich'
+      await expect($fetch('/api/lookup/members/' + encodeURIComponent(id))).resolves.toEqual({ id })
+      await expect($fetch('/api/lookup/members/a%2Fb')).resolves.toEqual({ id: 'a%2Fb' })
     })
 
     it('runs each method with its own authorization declaration', async () => {
