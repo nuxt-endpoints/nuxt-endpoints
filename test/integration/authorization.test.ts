@@ -65,6 +65,25 @@ if (process.env.NUXT_ENDPOINTS_E2E === '1') {
       ])
     })
 
+    it('round trips a JSON-only media map and a declared string response', async () => {
+      await expect($fetch('/api/json-probe')).resolves.toEqual({
+        text: 'hello "world"',
+        status: 200,
+      })
+    })
+
+    it('checks the selected route before executing an internal request', async () => {
+      const result = await $fetch<{ tool: unknown }>('/api/route-probe')
+      expect(result).toMatchObject({
+        allowed: { id: '42' },
+        conflicts: ['ENDPOINT_ROUTE_CONFLICT', 'ENDPOINT_ROUTE_CONFLICT'],
+        executions: 0,
+        tool: { isError: true, structuredContent: { code: 'ENDPOINT_ROUTE_CONFLICT' } },
+      })
+      expect(JSON.stringify(result.tool)).not.toMatch(/admin|lookup|42/)
+      await expect($fetch('/api/lookup/admin/42')).resolves.toEqual({ other: true })
+    })
+
     it('runs each method with its own authorization declaration', async () => {
       await expect($fetch('/api/resources')).resolves.toEqual({ ok: true })
       const post = (id: number) =>

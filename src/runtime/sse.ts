@@ -23,7 +23,34 @@ export async function readStreamResponse(
   throw new TypeError('Unexpected event stream response')
 }
 
-export async function* decodeEvents(
+export function decodeEvents(
+  body: ReadableStream<Uint8Array>,
+  metadata: StreamMetadata,
+  signal?: AbortSignal,
+) {
+  const frames = decodeFrames(body, metadata, signal)
+  // An async generator never enters its finally block if returned before
+  // its first next(). At that point there is no reader to cancel yet.
+  let started = false
+  return {
+    [Symbol.asyncIterator]() {
+      return this
+    },
+    next() {
+      started = true
+      return frames.next()
+    },
+    async return() {
+      if (!started) {
+        started = true
+        await body.cancel().catch(() => {})
+      }
+      return frames.return()
+    },
+  }
+}
+
+async function* decodeFrames(
   body: ReadableStream<Uint8Array>,
   { names, maxEventBytes }: StreamMetadata,
   signal?: AbortSignal,

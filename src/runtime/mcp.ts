@@ -1,5 +1,7 @@
-import { getEndpointContract, invokeEndpoint, assertJsonEndpoint } from './server'
+import { queryRequired } from './query-schema'
+import { getEndpointContract, jsonBodySchema, invokeEndpoint, assertJsonEndpoint } from './server'
 import { toJsonSchema, isOptionalSchema, type JsonSchema } from './validator'
+import { EndpointRouteConflict } from './platform/invocation'
 import type { HttpMethod } from './contract'
 import { pathParamNames } from './path-template'
 
@@ -20,23 +22,77 @@ type ToolCall = { name: string; arguments?: Record<string, unknown> }
 // names (even a property called "default") while dropping schema annotations.
 function publicSchema(schema: JsonSchema): JsonSchema {
   if (typeof schema !== 'object') return schema
-  const result = { ...schema }
-  for (const key of ['default', 'examples', 'example', '$comment']) delete result[key]
-  for (const key of ['properties', 'patternProperties', 'dependentSchemas']) {
-    const fields = result[key]
-    if (fields && typeof fields === 'object')
-      result[key] = Object.fromEntries(
-        Object.entries(fields).map(([k, v]) => [k, publicSchema(v as JsonSchema)]),
+  if ('$ref' in schema || '$dynamicRef' in schema || '$recursiveRef' in schema)
+    throw new TypeError('MCP tools require standalone schemas without references.')
+  const result: Record<string, unknown> = Object.create(null)
+  for (const [keyword, value] of Object.entries(schema)) {
+    if (['properties', 'patternProperties', 'dependentSchemas'].includes(keyword)) {
+      if (!value || typeof value !== 'object' || Array.isArray(value))
+        throw new TypeError('Invalid schema map')
+      result[keyword] = Object.fromEntries(
+        Object.entries(value).map(([name, field]) => [name, publicSchema(field as JsonSchema)]),
       )
+    } else if (
+      ['allOf', 'anyOf', 'oneOf', 'prefixItems'].includes(keyword) ||
+      (keyword === 'items' && Array.isArray(value))
+    ) {
+      if (!Array.isArray(value)) throw new TypeError('Invalid schema alternatives')
+      result[keyword] = value.map(publicSchema)
+    } else if (
+      [
+        'items',
+        'additionalProperties',
+        'not',
+        'if',
+        'then',
+        'else',
+        'contains',
+        'propertyNames',
+        'unevaluatedProperties',
+        'unevaluatedItems',
+        'additionalItems',
+        'contentSchema',
+      ].includes(keyword)
+    ) {
+      result[keyword] = publicSchema(value as JsonSchema)
+    } else if (
+      [
+        'type',
+        'title',
+        'description',
+        'format',
+        'enum',
+        'const',
+        'required',
+        'pattern',
+        'minLength',
+        'maxLength',
+        'minimum',
+        'maximum',
+        'exclusiveMinimum',
+        'exclusiveMaximum',
+        'multipleOf',
+        'minProperties',
+        'maxProperties',
+        'minItems',
+        'maxItems',
+        'uniqueItems',
+        'minContains',
+        'maxContains',
+        'dependentRequired',
+        'contentMediaType',
+        'contentEncoding',
+        'readOnly',
+        'writeOnly',
+        'deprecated',
+      ].includes(keyword)
+    ) {
+      result[keyword] = value
+    } else if (keyword === 'dependencies') {
+      throw new TypeError('Use dependentRequired or dependentSchemas in a standalone MCP schema.')
+    }
   }
-  for (const key of ['items', 'additionalProperties', 'not', 'if', 'then', 'else', 'contains']) {
-    if (result[key] !== undefined) result[key] = publicSchema(result[key] as JsonSchema)
-  }
-  for (const key of ['allOf', 'anyOf', 'oneOf', 'prefixItems']) {
-    const variants = result[key]
-    if (Array.isArray(variants)) result[key] = variants.map(publicSchema)
-  }
-  return result
+  return result as JsonSchema
 }
 
 function describe(tool: Tool) {
@@ -46,21 +102,17 @@ function describe(tool: Tool) {
   const properties: Record<string, unknown> = {}
   const required: string[] = []
   for (const key of ['params', 'query', 'body'] as const) {
-    const validator = validate[key]
+    const validator = key === 'body' ? jsonBodySchema(validate.body) : validate[key]
     if (!validator) continue
     const schema = publicSchema(toJsonSchema(validator, {}, { mode: 'input' }))
-    if (
-      typeof schema !== 'object' ||
-      !Object.keys(schema).length ||
-      JSON.stringify(schema).includes('"$ref":')
-    ) {
+    if (typeof schema !== 'object' || !Object.keys(schema).length) {
       throw new TypeError('Cannot export a standalone input schema for ' + tool.name + '.' + key)
     }
     properties[key] = schema
     if (
       key === 'params' ||
       (key === 'body' && !isOptionalSchema(validator)) ||
-      (key === 'query' && Array.isArray(schema.required) && schema.required.length)
+      (key === 'query' && queryRequired(schema))
     )
       required.push(key)
   }
@@ -73,11 +125,19 @@ function describe(tool: Tool) {
   }
 }
 
-function failure(message: string, status?: number) {
+function failure(
+  message: string,
+  status?: number,
+  code?: EndpointRouteConflict['code'] | 'IDEMPOTENCY_REQUEST_IN_FLIGHT' | 'IDEMPOTENCY_LEASE_LOST',
+) {
   return {
     isError: true,
     content: [{ type: 'text' as const, text: message }],
-    structuredContent: { error: message, ...(status === undefined ? {} : { status }) },
+    structuredContent: {
+      error: message,
+      ...(status === undefined ? {} : { status }),
+      ...(code && { code }),
+    },
   }
 }
 
@@ -118,14 +178,46 @@ export function createEndpointTools(selection: readonly Tool[]) {
           idempotencyKey: trusted.idempotencyKey,
           signal: trusted.signal,
         })
-        if (!result.ok) return failure('Endpoint returned HTTP ' + result.status, result.status)
+        if (!result.ok) {
+          // Expose only known recovery states, never server-provided text.
+          if (
+            result.status === 409 &&
+            result.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ===
+              'application/problem+json' &&
+            result.body &&
+            typeof result.body === 'object' &&
+            'code' in result.body
+          ) {
+            const { code } = result.body
+            if (code === 'IDEMPOTENCY_REQUEST_IN_FLIGHT')
+              return failure(
+                'The request is still in progress. Wait before checking again.',
+                409,
+                code,
+              )
+            if (code === 'IDEMPOTENCY_LEASE_LOST')
+              return failure(
+                'The operation may have completed. Check its outcome before retrying.',
+                409,
+                code,
+              )
+          }
+          return failure('Endpoint returned HTTP ' + result.status, result.status)
+        }
         const structuredContent = { status: result.status, body: result.body ?? null }
         return {
           isError: false,
           structuredContent,
           content: [{ type: 'text' as const, text: JSON.stringify(structuredContent) }],
         }
-      } catch {
+      } catch (error) {
+        if (error instanceof EndpointRouteConflict) {
+          return failure(
+            'The supplied path parameters could not be routed to this endpoint. Check the parameters before retrying.',
+            undefined,
+            error.code,
+          )
+        }
         return failure('Endpoint invocation failed')
       }
     },
