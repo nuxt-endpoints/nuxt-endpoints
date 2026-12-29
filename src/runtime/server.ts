@@ -95,10 +95,18 @@ export function getEndpointContract(path: string, method: string): Contract<Endp
   return { definition, serverResponseMaps, validate: { params, query, headers, body } }
 }
 
+export function jsonBodySchema(body: EndpointDefinition['body']) {
+  if (!body || !isBodyMediaTypeMap(body)) return body
+  const schema = body['application/json']
+  if (Object.keys(body).length !== 1 || !schema || schema === true)
+    throw new TypeError('Only JSON endpoints can be invoked.')
+  return schema
+}
+
 export function assertJsonEndpoint(contract: Contract<EndpointDefinition>) {
   const { definition, serverResponseMaps } = contract
+  jsonBodySchema(definition.body)
   if (
-    (definition.body && isBodyMediaTypeMap(definition.body)) ||
     [definition.responses, definition.middlewareResponses, ...serverResponseMaps].some((map) =>
       Object.values(map ?? {}).some(isMediaResponseContract),
     )
@@ -123,7 +131,7 @@ function targetPath(path: string, input: Invocation) {
     if (!params || typeof params !== 'object' || !Object.hasOwn(params, key))
       throw new TypeError('Missing path parameter: ' + key)
     const value = scalar((params as Record<string, unknown>)[key])
-    if (!value || /^\.{1,2}$|[/\\%]/.test(value) || hasHttpControlCharacter(value))
+    if (!value || /^\.{1,2}$|[/\\%?#]/.test(value) || hasHttpControlCharacter(value))
       throw new TypeError('Unsafe path parameter: ' + key)
     return encodeURIComponent(value)
   })

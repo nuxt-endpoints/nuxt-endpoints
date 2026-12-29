@@ -31,6 +31,10 @@ If both `/api/users/:id` and `/api/users/me` exist, calling the first with `id: 
 
 Nitro 3 checks the route selected by H3 in middleware. Nitro 2 checks the discovered routes with H3's router before dispatch and rejects ambiguous method fallbacks. Keep internal calls outside proxy and redirect prefixes. Those rules can run before middleware.
 
+A body map containing only a schema for `application/json` is supported. Mixed encodings and raw byte members are rejected before dispatch. Path parameters cannot contain `?` or `#`. A successful JSON string is encoded as a JSON string, including its quotes.
+
+An idempotent operation can return 403 if the server denies access to a stored result. The original operation may already have committed. Do not repeat it with a new key solely because replay was denied.
+
 ## MCP tools
 
 The adapter works with an explicit list of tools. This example uses the low-level server in version 1 of `@modelcontextprotocol/sdk`. Install the SDK in the host app. The module has no dependency on it.

@@ -521,10 +521,13 @@ function frameworkResponses(definition: EndpointDefinition): readonly FrameworkR
     })
   }
 
-  if (definition.authorization && definition.authorization !== 'public') {
+  if (
+    definition.idempotency ||
+    (definition.authorization && definition.authorization !== 'public')
+  ) {
     responses.push({
       status: 403,
-      description: 'Forbidden by the endpoint authorization policy',
+      description: 'Forbidden by the endpoint or replay authorization policy',
       mediaType: 'application/json',
       schema: {
         type: 'object',

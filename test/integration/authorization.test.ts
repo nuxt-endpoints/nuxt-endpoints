@@ -47,6 +47,13 @@ if (process.env.NUXT_ENDPOINTS_E2E === '1') {
       ])
     })
 
+    it('round trips a JSON-only media map and a declared string response', async () => {
+      await expect($fetch('/api/json-probe')).resolves.toEqual({
+        text: 'hello "world"',
+        status: 200,
+      })
+    })
+
     it('checks the selected route before executing an internal request', async () => {
       const result = await $fetch<{ tool: unknown }>('/api/route-probe')
       expect(result).toMatchObject({

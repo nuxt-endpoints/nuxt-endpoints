@@ -32,7 +32,7 @@ function setup() {
 it('retains live validators and prevents path parameters from selecting a different route', async () => {
   const { params, fetch } = setup()
   expect(getEndpointContract(path, 'GET').validate.params).toBe(params)
-  for (const id of ['me', '.', '..', 'a/b', '%2e%2e', 'a\\b', ''])
+  for (const id of ['me', 'admin?x', 'admin#x', '.', '..', 'a/b', '%2e%2e', 'a\\b', ''])
     await expect(invokeEndpoint(path, 'get', { params: { id } })).rejects.toThrow()
   await expect(invokeEndpoint('/media', 'get', {})).rejects.toThrow(/JSON/)
   await expect(invokeEndpoint(path, 'put', {})).rejects.toThrow(/Unknown/)
