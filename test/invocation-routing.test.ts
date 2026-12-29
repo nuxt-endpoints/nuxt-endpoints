@@ -74,3 +74,11 @@ it('rejects indistinguishable registrations without invoking either handler', as
   })
   expect(localFetch).not.toHaveBeenCalled()
 })
+
+it('rejects unparsed bytes and mixed body maps before dispatch', async () => {
+  const { jsonBodySchema } = await import('../src/runtime/server')
+  expect(() => jsonBodySchema({ 'application/json': true })).toThrow(/Only JSON/)
+  expect(() => jsonBodySchema({ 'application/json': true, 'text/plain': true })).toThrow(
+    /Only JSON/,
+  )
+})
