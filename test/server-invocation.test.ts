@@ -165,3 +165,16 @@ it('reports only known recovery codes for idempotent conflicts', async () => {
     if (code !== 'private') expect(result.structuredContent).toMatchObject({ code, status: 409 })
   }
 })
+
+it('discovers required and optional Zod inputs without executing async callbacks', async () => {
+  const preprocess = vi.fn(async (value: unknown) => value)
+  const schema = z.object({ id: z.string() })
+  const required = testTool({ body: z.preprocess(preprocess, schema) })
+  expect(required.listTools().tools[0]?.inputSchema.required).toEqual(['body'])
+  expect(await required.callTool({ name: 'test', arguments: { body: { id: 'x' } } })).toMatchObject(
+    { isError: false },
+  )
+  const optional = testTool({ body: z.preprocess(preprocess, schema.optional()) })
+  expect(optional.listTools().tools[0]?.inputSchema.required).toEqual([])
+  expect(preprocess).not.toHaveBeenCalled()
+})
