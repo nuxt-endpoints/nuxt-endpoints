@@ -419,13 +419,32 @@ export class DefinedEndpoint<const DEFINITION extends EndpointDefinition> {
         }
         assertSupportedResponseBody(response.body)
       }
+      // H3 treats bare strings as text. Encode only declared JSON strings,
+      // after validation, wrappers and replay storage have seen the typed value.
+      if (typeof response.body === 'string') {
+        const contract = getResponseContract(this.definition, response.status)
+        if (contract && !isMediaResponseContract(contract)) {
+          const type = Object.entries(response.headers ?? {}).find(
+            ([name]) => name.toLowerCase() === 'content-type',
+          )
+          if (!type || isJsonMediaType(type[1])) {
+            response = {
+              ...response,
+              body: JSON.stringify(response.body),
+              headers: type
+                ? response.headers
+                : { ...response.headers, 'content-type': 'application/json' },
+            }
+          }
+        }
+      }
       return applyEndpointResponse(event, response) as EndpointHandlerSuccessBody<
         DEFINITION,
         unknown
       >
     }
     const eventHandler = defineRuntimeHandler(
-      policies || this.definition.middlewareResponses
+      policies || idempotencyOptions || this.definition.middlewareResponses
         ? async (event) => {
             try {
               return await handle(event)
@@ -447,7 +466,7 @@ export class DefinedEndpoint<const DEFINITION extends EndpointDefinition> {
                   explicitStatus: true,
                 }) as EndpointHandlerSuccessBody<DEFINITION, unknown>
               }
-              if (policies && isPolicyDenial(error)) {
+              if ((policies || idempotencyOptions) && isPolicyDenial(error)) {
                 return applyEndpointResponse(event, {
                   status: 403,
                   body: { statusCode: 403, statusMessage: 'Forbidden' },

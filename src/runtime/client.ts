@@ -601,7 +601,9 @@ type FrameworkClientBody<DEFINITION extends EndpointDefinition, BODY> =
     : EndpointWireValue<BODY>
 
 type EndpointFrameworkResult<ROUTE extends EndpointRouteEntry, WITH_HEADERS extends boolean> =
-  | (ROUTE['definition'] extends { authorization: { id: string } }
+  | (ROUTE['definition'] extends
+      | { authorization: { id: string } }
+      | { idempotency: { enabled: true } }
       ? InferredResult<
           403,
           false,

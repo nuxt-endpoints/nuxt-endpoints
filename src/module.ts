@@ -184,6 +184,7 @@ type EndpointDetection =
 type NitroWithEndpointHandlers = NitroRouteHandlerSource & {
   options: {
     scanDirs: string[]
+    routeRules?: Record<string, { proxy?: unknown; redirect?: unknown }>
     dev?: boolean
     experimental?: { openAPI?: boolean }
     openAPI?: { route?: string; production?: false | 'runtime' | 'prerender' }
@@ -277,6 +278,7 @@ const nuxtEndpointsModule: NuxtEndpointsModule = defineNuxtModule<EndpointsModul
         }
       })
     }
+    let forwardingRules: string[] = []
     let routePatterns: { route: string; method?: string }[] = []
     const serverModule = JSON.stringify(toImportPath(resolve('./runtime/server')))
     addServerTemplate({
@@ -351,7 +353,8 @@ const nuxtEndpointsModule: NuxtEndpointsModule = defineNuxtModule<EndpointsModul
         }
         return (
           generateEndpointHandlerManifest(endpointHandlerManifest) +
-          `export const routes = ${JSON.stringify(routePatterns)}\n`
+          `export const routes = ${JSON.stringify(routePatterns)}\n` +
+          `export const forwardingRules = ${JSON.stringify(forwardingRules)}\n`
         )
       },
     })
@@ -472,6 +475,9 @@ const nuxtEndpointsModule: NuxtEndpointsModule = defineNuxtModule<EndpointsModul
           serverRouteConfigPathResolved = true
         }
         const serverHandlers = collectNitroRouteHandlers(nitro)
+        forwardingRules = Object.entries(nitro.options.routeRules ?? {})
+          .filter(([, rule]) => rule.proxy || rule.redirect)
+          .map(([pattern]) => pattern)
         routePatterns = serverHandlers.flatMap(({ route, method, middleware }) =>
           route && !middleware ? [{ route, method }] : [],
         )
@@ -532,6 +538,9 @@ const nuxtEndpointsModule: NuxtEndpointsModule = defineNuxtModule<EndpointsModul
 
     nuxt.options.build.transpile.push(resolve('./runtime'))
     addServerPlugin(resolve('./runtime/server-plugin'))
+    if (nitro3) {
+      addServerHandler({ middleware: true, handler: resolve('./runtime/invocation-middleware') })
+    }
     addServerPlugin(resolve('./runtime/form-plugin'))
     // With no route declaring `form`, the generated map is empty and this
     // middleware returns after one pathname lookup.

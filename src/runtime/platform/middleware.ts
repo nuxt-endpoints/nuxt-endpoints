@@ -1,7 +1,3 @@
-// Progressive-enhancement middleware is the only runtime feature that needs
-// to run before Nuxt's renderer and dispatch another route internally. Keep
-// the platform's middleware and dispatch mechanics here so the bridge can
-// handle a submission the same way on either server.
 import * as h3 from '#nuxt-endpoints/h3'
 import type { RuntimeEvent } from './handler'
 

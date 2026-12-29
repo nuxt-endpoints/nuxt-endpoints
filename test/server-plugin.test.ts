@@ -419,7 +419,11 @@ describe('idempotency policy module validation at Nitro startup', () => {
   it('fails startup when the policy file default-exports an invalid shape', async () => {
     vi.resetModules()
     vi.doMock('#nuxt-endpoints/options', () => ({ default: disabledOpenApiOptions }))
-    vi.doMock('#nuxt-endpoints/server-handlers', () => ({ handlers: [], routes: [] }))
+    vi.doMock('#nuxt-endpoints/server-handlers', () => ({
+      handlers: [],
+      routes: [],
+      forwardingRules: [],
+    }))
     vi.doMock('#nuxt-endpoints/runtime', () => ({
       default: { idempotency: { storage: () => createMemoryIdempotencyStorage() } },
     }))
@@ -441,7 +445,11 @@ describe('server route config validation at Nitro startup', () => {
   it('fails startup when JavaScript exports an invalid config', async () => {
     vi.resetModules()
     vi.doMock('#nuxt-endpoints/options', () => ({ default: disabledOpenApiOptions }))
-    vi.doMock('#nuxt-endpoints/server-handlers', () => ({ handlers: [], routes: [] }))
+    vi.doMock('#nuxt-endpoints/server-handlers', () => ({
+      handlers: [],
+      routes: [],
+      forwardingRules: [],
+    }))
     vi.doMock('#nuxt-endpoints/runtime', () => ({ default: undefined }))
     vi.doMock('#nuxt-endpoints/server-route-config', () => ({
       default: { routes: { 'api/users': { responses: {} } } },
