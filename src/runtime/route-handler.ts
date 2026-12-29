@@ -1,4 +1,4 @@
-import { streamSignal } from './platform'
+import { streamSignal, terminateFailedStream } from './platform'
 import { streamResponder, type StreamResponder } from './sse-server'
 import { isMediaResponseContract } from './response'
 import type { MergeResponseMaps } from './server-route-config'
@@ -938,7 +938,11 @@ function toEndpointRouteEvent<DEFINITION extends EndpointDefinition>(
   const response = routeDef.responses?.[200]
   return Object.assign(context.event, {
     ...(isMediaResponseContract(response) && response.events
-      ? { stream: streamResponder(response, streamSignal(context.event, context.request)) }
+      ? {
+          stream: streamResponder(response, streamSignal(context.event, context.request), () =>
+            terminateFailedStream(context.event),
+          ),
+        }
       : {}),
     ...('authorize' in context ? { authorize: context.authorize } : {}),
     routeDef,
