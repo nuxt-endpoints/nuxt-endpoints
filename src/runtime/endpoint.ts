@@ -42,6 +42,7 @@ import {
 import {
   createRuntimeError,
   defineRuntimeHandler,
+  getRuntimeParams,
   getRuntimeQuery,
   getRuntimeRequestHeaders,
   getRuntimeWebRequest,
@@ -1320,7 +1321,7 @@ async function buildContext<DEFINITION extends EndpointDefinition>(
     responseMediaType = offeredMediaTypes[0]
   }
 
-  const params = await parsePart(definition.params, event.context.params || {})
+  const params = await parsePart(definition.params, getRuntimeParams(event))
   if (!params.success) return validationFailure(event, 'params', params.issues)
 
   const query = await parsePart(definition.query, getRuntimeQuery(event))
