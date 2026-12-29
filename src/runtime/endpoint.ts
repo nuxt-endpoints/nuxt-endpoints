@@ -419,6 +419,16 @@ export class DefinedEndpoint<const DEFINITION extends EndpointDefinition> {
         }
         assertSupportedResponseBody(response.body)
       }
+      // A wrapper may replace the handler result or skip the handler entirely.
+      const stream = this.definition.responses?.[200]
+      if (
+        isMediaResponseContract(stream) &&
+        stream.events &&
+        response.status === 200 &&
+        !isValidatedStream(response.body, stream)
+      ) {
+        throw new TypeError('Typed SSE responses require event.stream() for this endpoint')
+      }
       // H3 treats bare strings as text. Encode only declared JSON strings,
       // after validation, wrappers and replay storage have seen the typed value.
       if (typeof response.body === 'string') {
@@ -596,7 +606,11 @@ export class DefinedEndpoint<const DEFINITION extends EndpointDefinition> {
       })
     }
 
-    if (isMediaResponseContract(contract) && contract.events && !isValidatedStream(body)) {
+    if (
+      isMediaResponseContract(contract) &&
+      contract.events &&
+      !isValidatedStream(body, contract)
+    ) {
       throw new TypeError('Typed SSE responses require event.stream()')
     }
     if (!enabled || !contract) {
