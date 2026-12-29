@@ -5,6 +5,7 @@ export {
   getRuntimeMethod,
   getRuntimeWebRequest,
   streamSignal,
+  terminateFailedStream,
 } from './handler'
 export type { RuntimeEvent, RuntimeRouteEvent } from './handler'
 export {

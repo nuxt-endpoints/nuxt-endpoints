@@ -90,7 +90,12 @@ export function createInvocationFetch(
   app: RuntimeApp,
   routes: readonly Route[],
   forwardingRules: readonly string[] = [],
+  baseURL = '/',
 ) {
+  // Route templates and rules are relative to the application mount.
+  const mount = baseURL.replace(/\/+$/, '')
+  if (mount && (!/^\/(?!\/)/.test(mount) || /[?#\\]/.test(mount)))
+    throw new TypeError('Internal endpoint calls require a local application base URL.')
   // Proxy and redirect rules run before middleware. Keep internal requests
   // out of those prefixes, including rules with dynamic suffixes.
   const blocked = forwardingRules.map((pattern) => {
@@ -116,9 +121,11 @@ export function createInvocationFetch(
     if (blocked.some((matches) => matches(pathname) || matches(decodeURIComponent(pathname))))
       throw new EndpointRouteConflict(target)
 
+    const destination = mount + url
+    init.signal?.throwIfAborted()
     if ('fetch' in app) {
       const check: Check = { target }
-      const request = new Request('http://nuxt-endpoints.local' + url, init)
+      const request = new Request('http://nuxt-endpoints.local' + destination, init)
       Object.assign(request, { context: { [invocation]: check } })
       const response = await app.fetch(request)
       if (check.conflict) throw check.conflict
@@ -128,6 +135,8 @@ export function createInvocationFetch(
     }
     verify ??= legacyMatcher(routes)
     await verify(target, pathname)
-    return runtimeServerFetch(app, url, init)
+    // Matching can yield. Nitro 2 localFetch ignores an aborted signal.
+    init.signal?.throwIfAborted()
+    return runtimeServerFetch(app, destination, init)
   }
 }

@@ -30,11 +30,38 @@ if (process.env.NUXT_ENDPOINTS_E2E === '1') {
       expect(await busy.json()).toEqual({ message: 'Slow down' })
       expect((await post('denied', { 'x-no-tenant': '1' })).status).toBe(409)
     })
-    it('does not forward ambient identity or mutate before resource approval', async () => {
+    it('ends the HTTP response if the producer fails after sending an event', async () => {
+      const signal = AbortSignal.timeout(3000)
+      const response = await fetch('/api/progress', {
+        method: 'POST',
+        headers: { accept: 'text/event-stream', 'content-type': 'application/json' },
+        body: JSON.stringify({ prompt: 'fail-after-start' }),
+        signal,
+      })
+      expect(response.status).toBe(200)
+      const reader = response.body!.getReader()
+      const decoder = new TextDecoder()
+      let received = ''
+      try {
+        while (true) {
+          const { done, value } = await reader.read()
+          if (done) break
+          received += decoder.decode(value, { stream: true })
+        }
+      } catch {
+        // A transport may reject the read when the socket closes abruptly.
+      }
+      expect(signal.aborted).toBe(false)
+      expect(received).toContain('event: delta')
+      expect(received).not.toContain('private producer failure')
+      expect(received).not.toContain('event: done')
+    })
+    it('rejects unauthorized and cancelled MCP writes before mutation', async () => {
       const results = await $fetch('/api/mutate', { headers: { 'x-actor': 'owner' } })
       expect(results).toMatchObject([
         { isError: true, structuredContent: { status: 403 } },
         { isError: true, structuredContent: { status: 403 } },
+        { isError: true, structuredContent: { error: 'Endpoint invocation failed' } },
         { isError: false, structuredContent: { status: 200, body: { id: 'allowed!', writes: 1 } } },
       ])
     })

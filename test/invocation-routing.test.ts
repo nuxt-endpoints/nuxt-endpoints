@@ -82,3 +82,34 @@ it('rejects unparsed bytes and mixed body maps before dispatch', async () => {
     /Only JSON/,
   )
 })
+
+it('does not dispatch cancelled requests on either platform, including during legacy matching', async () => {
+  const send = vi.fn(async () => Response.json({}))
+  for (const app of [{ fetch: send }, { localFetch: send }]) {
+    const dispatch = createInvocationFetch(app, [{ route: path, method }])
+    await expect(
+      dispatch(target, '/api/items/1', { signal: AbortSignal.abort() }),
+    ).rejects.toMatchObject({ name: 'AbortError' })
+  }
+  const controller = new AbortController()
+  const dispatch = createInvocationFetch({ localFetch: send }, [{ route: path, method }])
+  const pending = dispatch(target, '/api/items/2', { signal: controller.signal })
+  controller.abort()
+  await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+  expect(send).not.toHaveBeenCalled()
+})
+
+it('checks forwarding rules relative to the application and keeps local fetch local', async () => {
+  const localFetch = vi.fn(async () => Response.json({}))
+  const routes = [{ route: path, method }]
+  const dispatch = createInvocationFetch({ localFetch }, routes, ['/api/items/admin'], '/shop/')
+  await expect(dispatch(target, '/api/items/admin', {})).rejects.toMatchObject({
+    code: 'ENDPOINT_ROUTE_CONFLICT',
+  })
+  expect(localFetch).not.toHaveBeenCalled()
+  await dispatch(target, '/api/items/42?x=1', {})
+  expect(localFetch).toHaveBeenCalledWith('/shop/api/items/42?x=1', {})
+  expect(() => createInvocationFetch({ localFetch }, routes, [], 'https://example.org/')).toThrow(
+    /local/,
+  )
+})
