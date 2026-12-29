@@ -23,6 +23,8 @@ export default defineNuxtConfig({
 })
 ```
 
+The client trusts the service to return JSON matching the declared schema. It checks HTTP status and media type and parses JSON, but does not validate the decoded body. Validate untrusted responses separately. Set the idempotency key through `idempotencyKey`. The per-request credentials callback cannot override this header.
+
 Run Nuxt prepare or build. Use an empty directory dedicated to the generated package. Install that directory as a local dependency or distribute it through your package registry. Review the generated schemas before distribution. The package contains a manifest, JavaScript metadata and structural TypeScript declarations. No handler, credential provider or policy runs in the consumer.
 
 Format 1 supports explicit JSON responses, empty HTTP statuses, flat path and query parameters, headers, idempotency and declared shared failures. Dates described as date-time strings travel as strings. Use explicit schemas instead of inferred handler output. Media, pagination, forms, references and unsupported schema keywords fail export. A generated fingerprint identifies the selected contract. It does not check compatibility with a deployed service.
@@ -48,6 +50,14 @@ const raw = await request.raw()
 Choose a trusted base URL when creating the client. Credentials are resolved per dispatch. Keep private tokens on the server and scope clients to the current caller during SSR. Redirects are rejected. Await and raw share a single dispatch and idempotency key. Reuse an explicit key across separate retries. The client checks the status and media type. Use the testing helpers when you also need runtime schema checks.
 
 ## Check a real response
+
+Install the optional validators in the project running the tests. The ordinary client and generated package do not need them.
+
+```sh
+vp add -D ajv@8 ajv-formats@3
+```
+
+Each response must match one complete variant, including its required headers. Optional headers are checked when present. For example, a framework denial and an application error can share HTTP 403 without sharing their headers.
 
 ```ts
 import { createEndpointTesting } from 'nuxt-endpoints/testing'

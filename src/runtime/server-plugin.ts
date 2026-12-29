@@ -59,8 +59,11 @@ type HandlerDefinition = {
 
 export default async function initializeEndpoints(app: RuntimeApp) {
   const options = endpointsOptions as EndpointsRuntimeOptions
-  const { handlers: endpointHandlerManifest, routes } =
-    await import('#nuxt-endpoints/server-handlers')
+  const {
+    handlers: endpointHandlerManifest,
+    routes,
+    forwardingRules,
+  } = await import('#nuxt-endpoints/server-handlers')
   const endpointRuntime = assertValidEndpointRuntime(endpointRuntimeModule)
   const serverRouteConfig = assertValidServerRouteConfig(serverRouteConfigModule)
   const document = await initializeEndpointHandlers(
@@ -68,7 +71,7 @@ export default async function initializeEndpoints(app: RuntimeApp) {
     options,
     endpointRuntime,
     serverRouteConfig,
-    (entries) => installEndpointServer(app, entries, routes),
+    (entries) => installEndpointServer(app, entries, routes, forwardingRules),
   )
   if (document) {
     setOpenApiDocument(document)

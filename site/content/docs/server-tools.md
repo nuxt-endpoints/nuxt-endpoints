@@ -25,6 +25,16 @@ Invocation sends a fresh request through the local Nitro app. The destination ru
 
 This API supports JSON endpoints, scalar path parameters and flat query values including repeated fields. A parameter that would select a more specific route is rejected. Use an ordinary server adapter route for these imports. Endpoint modules themselves are evaluated outside Nitro during discovery.
 
+### Route conflicts
+
+If both `/api/users/:id` and `/api/users/me` exist, calling the first with `id: 'me'` rejects with `error.code === 'ENDPOINT_ROUTE_CONFLICT'`. Call the fixed endpoint explicitly if you intend to use it. The server error identifies the requested template and, when available, the competing route. Catch this error in your adapter to avoid an unhandled HTTP 500. Ordinary HTTP requests keep Nitro's usual routing.
+
+Nitro 3 checks the route selected by H3 in middleware. Nitro 2 checks the discovered routes with H3's router before dispatch and rejects ambiguous method fallbacks. Keep internal calls outside proxy and redirect prefixes. Those rules can run before middleware.
+
+A body map containing only a schema for `application/json` is supported. Mixed encodings and raw byte members are rejected before dispatch. Path parameters cannot contain `?` or `#`. A successful JSON string is encoded as a JSON string, including its quotes.
+
+An idempotent operation can return 403 if the server denies access to a stored result. The original operation may already have committed. Do not repeat it with a new key solely because replay was denied.
+
 ## MCP tools
 
 The adapter works with an explicit list of tools. This example uses the low-level server in version 1 of `@modelcontextprotocol/sdk`. Install the SDK in the host app. The module has no dependency on it.
@@ -59,3 +69,9 @@ export function createToolsServer(trustedHeaders: Headers) {
 Create a server per authenticated caller and connect it to your host’s transport. Use credentials scoped to the destination API. The host handles authentication, tool visibility and confirmation for writes. A confirmation cannot grant resource access. The endpoint still enforces its policy.
 
 The model supplies only declared `params`, `query` and `body` fields. For this tool the arguments are `{ "params": { "id": "123" } }`. The adapter derives the input schema from validators and returns successful JSON as `structuredContent` with `status` and `body`. Review the entire successful body before exposing a route. Failure results omit response bodies, headers and exception details. Media contracts and schemas requiring external references are unsupported.
+
+When an argument would select a different route, the tool stays listed because other values may be valid. The call returns `isError: true` and `structuredContent.code: "ENDPOINT_ROUTE_CONFLICT"`. Check the arguments before retrying. The tool result omits internal route names and parameter values.
+
+Tool discovery accepts flat query objects with scalar fields and repeated scalar values. Nested objects and arrays of arrays fail discovery. Use standalone schemas without references. Private defaults and examples are removed from nested schemas too.
+
+On HTTP 409, `IDEMPOTENCY_REQUEST_IN_FLIGHT` means the original operation is still running. For `IDEMPOTENCY_LEASE_LOST`, the operation may have completed without recording its result. Reconcile its effects before retrying. Only these known problem codes are forwarded.

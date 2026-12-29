@@ -244,24 +244,26 @@ type StreamErrors<R extends EndpointRouteEntry> = Omit<
   200 | '200'
 > &
   ServerResponsesForRoute<R>
-type EndpointStreamFeature<R extends EndpointRouteEntry> = R['definition'] extends {
-  responses: { 200: { events: infer E extends EventSchemas } }
-}
-  ? {
-      stream(options?: { signal?: AbortSignal }): Promise<
-        | { status: 200; ok: true; headers: Headers; events: AsyncIterable<EndpointMessage<E>> }
-        | (keyof StreamErrors<R> extends never ? never : EndpointResultValue<StreamErrors<R>>)
-        | EndpointFrameworkResult<
-            {
-              path: R['path']
-              method: R['method']
-              definition: Omit<R['definition'], 'responses'>
-            },
-            true
-          >
-      >
+type EndpointStreamFeature<R extends EndpointRouteEntry> = R extends EndpointRouteEntry
+  ? R['definition'] extends {
+      responses: { 200: { events: infer E extends EventSchemas } }
     }
-  : {}
+    ? {
+        stream(options?: { signal?: AbortSignal }): Promise<
+          | { status: 200; ok: true; headers: Headers; events: AsyncIterable<EndpointMessage<E>> }
+          | (keyof StreamErrors<R> extends never ? never : EndpointResultValue<StreamErrors<R>>)
+          | EndpointFrameworkResult<
+              {
+                path: R['path']
+                method: R['method']
+                definition: Omit<R['definition'], 'responses'>
+              },
+              true
+            >
+        >
+      }
+    : {}
+  : never
 export type EndpointCall<
   ROUTE extends EndpointRouteEntry,
   FEATURES extends EndpointClientFeatureOptions = DefaultEndpointClientFeatures,
@@ -601,7 +603,9 @@ type FrameworkClientBody<DEFINITION extends EndpointDefinition, BODY> =
     : EndpointWireValue<BODY>
 
 type EndpointFrameworkResult<ROUTE extends EndpointRouteEntry, WITH_HEADERS extends boolean> =
-  | (ROUTE['definition'] extends { authorization: { id: string } }
+  | (ROUTE['definition'] extends
+      | { authorization: { id: string } }
+      | { idempotency: { enabled: true } }
       ? InferredResult<
           403,
           false,

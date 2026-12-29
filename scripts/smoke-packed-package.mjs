@@ -44,6 +44,7 @@ try {
         private: true,
         type: 'module',
         packageManager: 'pnpm@11.8.0',
+        devDependencies: { ajv: '^8.21.0', 'ajv-formats': '^3.0.1' },
         dependencies: {
           nuxt: nuxtVersion,
           ...(nitroVersion ? { nitro: nitroVersion } : {}),

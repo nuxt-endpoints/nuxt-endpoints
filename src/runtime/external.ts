@@ -6,6 +6,7 @@ export type WireResponse = {
   media?: string
   schema?: object
   headers: Record<string, object>
+  optionalHeaders?: readonly string[]
 }
 export type WireRoute = {
   path: string
@@ -16,27 +17,30 @@ export type WireRoute = {
   idempotency?: { headerName: string; required: boolean }
 }
 export type WireContract = { format: 1; fingerprint: string; routes: readonly WireRoute[] }
+type SchemaMember<S, T> = T extends string ? SchemaValue<Omit<S, 'type'> & { type: T }> : never
 export type SchemaValue<S> = S extends { const: infer V }
   ? V
   : S extends { enum: readonly (infer V)[] }
     ? V
     : S extends { anyOf: readonly (infer V)[] } | { oneOf: readonly (infer V)[] }
       ? SchemaValue<V>
-      : S extends { type: 'string' }
-        ? string
-        : S extends { type: 'integer' | 'number' }
-          ? number
-          : S extends { type: 'boolean' }
-            ? boolean
-            : S extends { type: 'null' }
-              ? null
-              : S extends { type: 'array'; items: infer T }
-                ? SchemaValue<T>[]
-                : S extends { type: 'object'; properties: infer P }
-                  ? ObjectValue<P, S extends { required: readonly (infer K)[] } ? K : never>
-                  : S extends { type: 'object' }
-                    ? Record<string, unknown>
-                    : unknown
+      : S extends { type: readonly (infer T)[] }
+        ? SchemaMember<S, T>
+        : S extends { type: 'string' }
+          ? string
+          : S extends { type: 'integer' | 'number' }
+            ? number
+            : S extends { type: 'boolean' }
+              ? boolean
+              : S extends { type: 'null' }
+                ? null
+                : S extends { type: 'array'; items: infer T }
+                  ? SchemaValue<T>[]
+                  : S extends { type: 'object'; properties: infer P }
+                    ? ObjectValue<P, S extends { required: readonly (infer K)[] } ? K : never>
+                    : S extends { type: 'object' }
+                      ? Record<string, unknown>
+                      : unknown
 
 type ObjectValue<P, K> = {
   -readonly [F in keyof P as F extends K ? F : never]: SchemaValue<P[F]>
@@ -143,7 +147,10 @@ export function createExternalEndpointClient<const C extends WireContract>(optio
             url.searchParams.append(key, scalar(v))
       }
       const headers = new Headers(init.headers as HeadersInit)
-      new Headers(await options.headers?.()).forEach((v, k) => headers.set(k, v))
+      const extra = new Headers(await options.headers?.())
+      if (route.idempotency && extra.has(route.idempotency.headerName))
+        throw new TypeError('Set the reserved idempotency header with idempotencyKey')
+      extra.forEach((v, k) => headers.set(k, v))
       if (init.body !== undefined) headers.set('content-type', 'application/json')
       const response = await (options.fetch ?? fetch)(url, {
         method: route.method.toUpperCase(),

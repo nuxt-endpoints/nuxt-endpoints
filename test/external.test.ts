@@ -1,4 +1,9 @@
-import { expect, it, vi } from 'vitest'
+import { mkdtemp, rm, readFile, writeFile, readdir } from 'node:fs/promises'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { publishWirePackage } from '../src/codegen/publish-wire'
+import type { SchemaValue } from '../src/runtime/external'
+import { expect, expectTypeOf, it, vi } from 'vitest'
 import { z } from 'zod'
 import { generateWirePackage } from '../src/codegen/wire'
 import { createExternalEndpointClient } from '../src/runtime/external'
@@ -98,4 +103,73 @@ it('rejects traversal, unknown formats and HTTP drift', async () => {
   expect(() =>
     createExternalEndpointClient({ contract: { ...contract, format: 2 as never }, baseURL }),
   ).toThrow(/Unsupported/)
+})
+
+it('rejects a credential provider that sets the reserved key before dispatch', async () => {
+  const fetch = vi.fn()
+  const client = createExternalEndpointClient({
+    contract: {
+      ...contract,
+      routes: [{ ...route, idempotency: { headerName: 'X-Key', required: true } }],
+    },
+    baseURL,
+    fetch,
+    headers: () => ({ 'x-KEY': 'override' }),
+  })
+  for (const idempotencyKey of ['explicit', true] as const)
+    await expect(
+      client.update({ params: { id: '1' }, body: true, idempotencyKey }).raw(),
+    ).rejects.toThrow(/idempotencyKey/)
+  expect(fetch).not.toHaveBeenCalled()
+})
+
+it('keeps JSON Schema type arrays precise', () => {
+  expectTypeOf<SchemaValue<{ type: readonly ['string', 'null'] }>>().toEqualTypeOf<string | null>()
+  expectTypeOf<
+    SchemaValue<{ type: ['array', 'boolean']; items: { type: 'number' } }>
+  >().toEqualTypeOf<number[] | boolean>()
+})
+const getRoute = { path: '/items', method: 'get' }
+const exportOptions = {
+  enabled: true,
+  packageName: 'example',
+  outputDir: 'out',
+  include: [getRoute],
+}
+it('rejects nested queries at export time', () => {
+  for (const q of [z.object({ x: z.string() }), z.array(z.array(z.number()))])
+    expect(() =>
+      generateWirePackage(exportOptions, [
+        { ...getRoute, definition: { query: z.object({ q }), responses: { 200: z.boolean() } } },
+      ]),
+    ).toThrow(/flat/)
+})
+
+it('publishes complete generations and refuses to replace unrelated files', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'ne-publish-'))
+  const dir = join(root, 'generated')
+  try {
+    for (const schema of [z.boolean(), z.string()]) {
+      const files = generateWirePackage(exportOptions, [
+        { ...getRoute, definition: { responses: { 200: schema } } },
+      ])
+      await publishWirePackage(dir, files)
+      for (const [file, text] of Object.entries(files))
+        expect(await readFile(join(dir, file), 'utf8')).toBe(text)
+    }
+    const before = await readFile(join(dir, 'index.js'), 'utf8')
+    const files = generateWirePackage(exportOptions, [
+      { ...getRoute, definition: { responses: { 200: z.number() } } },
+    ])
+    await expect(
+      publishWirePackage(dir, { ...files, 'package.json': null as never }),
+    ).rejects.toThrow()
+    expect(await readFile(join(dir, 'index.js'), 'utf8')).toBe(before)
+    await writeFile(join(dir, 'mine'), 'keep')
+    await expect(publishWirePackage(dir, files)).rejects.toThrow(/dedicated/)
+    expect(await readFile(join(dir, 'mine'), 'utf8')).toBe('keep')
+    expect(await readdir(root)).toEqual(['generated'])
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
 })

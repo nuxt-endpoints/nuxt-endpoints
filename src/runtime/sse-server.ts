@@ -64,9 +64,9 @@ function assertJson(value: unknown, ancestors = new Set<object>()) {
   ancestors.delete(value)
 }
 
-const streams = new WeakSet<object>()
-export function isValidatedStream(value: unknown) {
-  return !!value && typeof value === 'object' && streams.has(value)
+const streams = new WeakMap<object, MediaResponseContract>()
+export function isValidatedStream(value: unknown, contract: MediaResponseContract) {
+  return !!value && typeof value === 'object' && streams.get(value) === contract
 }
 
 export function streamResponder(contract: MediaResponseContract, signal: AbortSignal) {
@@ -110,7 +110,10 @@ export function streamResponder(contract: MediaResponseContract, signal: AbortSi
                 typeof event !== 'string' ||
                 !Object.hasOwn(schemas, event) ||
                 (id !== undefined &&
-                  (typeof id !== 'string' || /[\r\n]/.test(id) || id.includes('\0')))
+                  (typeof id !== 'string' ||
+                    !id.isWellFormed() ||
+                    /[\r\n]/.test(id) ||
+                    id.includes('\0')))
               )
                 throw new TypeError()
               assertJson(data)
@@ -139,7 +142,7 @@ export function streamResponder(contract: MediaResponseContract, signal: AbortSi
       },
       { highWaterMark: 0 },
     )
-    streams.add(body)
+    streams.set(body, contract)
     return createResponse(status, body)
   }
 }
