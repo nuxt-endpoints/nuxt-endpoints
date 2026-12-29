@@ -1,3 +1,4 @@
+import { trackEndpointStartup } from './platform/startup'
 import { installEndpointServer } from './server'
 import type { RuntimeApp } from './platform/server-fetch'
 import endpointsOptions from '#nuxt-endpoints/options'
@@ -57,10 +58,17 @@ type HandlerDefinition = {
   load: () => Promise<HandlerFunction>
 }
 
-export default async function initializeEndpoints(app: RuntimeApp) {
+export default function initializeEndpoints(app: RuntimeApp) {
+  const ready = loadEndpoints(app)
+  if (!('fetch' in app)) trackEndpointStartup(ready)
+  return ready
+}
+
+async function loadEndpoints(app: RuntimeApp) {
   const options = endpointsOptions as EndpointsRuntimeOptions
   const {
     handlers: endpointHandlerManifest,
+    baseURL,
     routes,
     forwardingRules,
   } = await import('#nuxt-endpoints/server-handlers')
@@ -71,7 +79,7 @@ export default async function initializeEndpoints(app: RuntimeApp) {
     options,
     endpointRuntime,
     serverRouteConfig,
-    (entries) => installEndpointServer(app, entries, routes, forwardingRules),
+    (entries) => installEndpointServer(app, entries, routes, forwardingRules, baseURL),
   )
   if (document) {
     setOpenApiDocument(document)

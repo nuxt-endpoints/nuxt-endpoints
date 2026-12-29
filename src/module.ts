@@ -350,6 +350,8 @@ const nuxtEndpointsModule: NuxtEndpointsModule = defineNuxtModule<EndpointsModul
           )
         }
         return (
+          `import { useRuntimeConfig } from '${nitro3 ? 'nitro/runtime-config' : 'nitropack/runtime'}'\n` +
+          `export const baseURL = useRuntimeConfig().app.baseURL\n` +
           generateEndpointHandlerManifest(endpointHandlerManifest) +
           `export const routes = ${JSON.stringify(routePatterns)}\n` +
           `export const forwardingRules = ${JSON.stringify(forwardingRules)}\n`
@@ -536,9 +538,10 @@ const nuxtEndpointsModule: NuxtEndpointsModule = defineNuxtModule<EndpointsModul
 
     nuxt.options.build.transpile.push(resolve('./runtime'))
     addServerPlugin(resolve('./runtime/server-plugin'))
-    if (nitro3) {
-      addServerHandler({ middleware: true, handler: resolve('./runtime/invocation-middleware') })
-    }
+    addServerHandler({
+      middleware: true,
+      handler: resolve(nitro3 ? './runtime/invocation-middleware' : './runtime/startup-middleware'),
+    })
     addServerPlugin(resolve('./runtime/form-plugin'))
     // With no route declaring `form`, the generated map is empty and this
     // middleware returns after one pathname lookup.

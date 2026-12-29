@@ -12,11 +12,12 @@ if (process.env.NUXT_ENDPOINTS_E2E === '1') {
       setupTimeout: 120000,
     })
 
-    it('does not forward ambient identity or mutate before resource approval', async () => {
+    it('rejects unauthorized and cancelled MCP writes before mutation', async () => {
       const results = await $fetch('/api/mutate', { headers: { 'x-actor': 'owner' } })
       expect(results).toMatchObject([
         { isError: true, structuredContent: { status: 403 } },
         { isError: true, structuredContent: { status: 403 } },
+        { isError: true, structuredContent: { error: 'Endpoint invocation failed' } },
         { isError: false, structuredContent: { status: 200, body: { id: 'allowed!', writes: 1 } } },
       ])
     })

@@ -6,6 +6,7 @@ export default async function () {
   return [
     await tools.callTool(call('allowed')),
     await tools.callTool(call('denied'), owner),
+    await tools.callTool(call('allowed'), { ...owner, signal: AbortSignal.abort() }),
     await tools.callTool(call('allowed'), owner),
   ]
 }
