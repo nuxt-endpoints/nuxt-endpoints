@@ -16,14 +16,13 @@ type Entry<P extends string, K extends string, E extends number> = {
   }
 }
 type Routes = { '/a': { get: Entry<'/a', 'alpha', 429> }; '/b': { get: Entry<'/b', 'beta', 503> } }
-async function checkUnion(client: EndpointMappedClient<Routes>, path: keyof Routes) {
+export async function checkUnion(client: EndpointMappedClient<Routes>, path: keyof Routes) {
   const result = await client(path, { method: 'get' }).stream()
   expectTypeOf(result.status).toEqualTypeOf<200 | 429 | 503>()
   if (result.status === 200)
     for await (const message of result.events)
       expectTypeOf(message.event).toEqualTypeOf<'alpha' | 'beta'>()
 }
-void checkUnion
 
 it('cancels even when no event has been read', async () => {
   const cancel = vi.fn()
