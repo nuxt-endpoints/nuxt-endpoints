@@ -1,3 +1,7 @@
+import { z } from 'zod'
+import { generateWirePackage } from '../src/codegen/wire'
+import { definePolicy } from '../src/runtime/authorization'
+import type { WireContract } from '../src/runtime/external'
 import { expect, it } from 'vitest'
 import { http, passthrough } from 'msw'
 import { setupServer } from 'msw/node'
@@ -102,9 +106,18 @@ it.runIf(process.env.NUXT_ENDPOINTS_BROWSER_E2E === '1')(
     const browser = await chromium.launch()
     try {
       const page = await browser.newPage({ serviceWorkers: 'block' })
-      await installEndpointMocks(page, mocks, origin)
+      await page
+        .context()
+        .addCookies([{ name: 'session', value: 'private', url: origin, httpOnly: true }])
+      const cookieMock = mockEndpoint(path, {
+        method: 'get',
+        params: { id: 'cookie' },
+        resolve: ({ headers }) => ({ status: 404, body: headers.get('cookie') ?? 'missing' }),
+      })
+      await installEndpointMocks(page, [...mocks, cookieMock], origin)
       for (const [id, value] of [
         ['123', 'ok'],
+        ['cookie', 'session=private'],
         ['abc', 'Missing abc'],
       ]) {
         const response = await page.goto(origin + '/items/' + id)
@@ -116,3 +129,86 @@ it.runIf(process.env.NUXT_ENDPOINTS_BROWSER_E2E === '1')(
   },
   30000,
 )
+
+it('validates each exported response with its own required and optional headers', async () => {
+  const route = { path: '/private', method: 'get' }
+  const files = generateWirePackage(
+    { enabled: true, outputDir: 'out', packageName: 'example', include: [route] },
+    [
+      {
+        ...route,
+        definition: {
+          authorization: definePolicy({ id: 'private', guard: () => false }),
+          responses: {
+            403: {
+              body: z.string(),
+              headers: { 'x-app': z.literal('yes'), 'x-extra': z.literal('ok').optional() },
+            },
+          },
+        },
+      },
+    ],
+  )
+  const generated = JSON.parse(files['index.d.ts'].split('contract: ')[1]!) as WireContract
+  const testing = createEndpointTesting(generated)
+  const check = (body: unknown, headers?: HeadersInit) =>
+    testing.assertEndpointResponse(route.path, {
+      method: route.method,
+      response: Response.json(body, { status: 403, headers }),
+    })
+  await check({ statusCode: 403 })
+  await check('denied', { 'X-App': 'yes' })
+  await check('denied', { 'x-app': 'yes', 'x-extra': 'ok' })
+  await expect(check('denied')).rejects.toThrow(/Missing header x-app/)
+  await expect(check('denied', { 'x-app': 'yes', 'x-extra': 'no' })).rejects.toThrow(
+    /Invalid x-extra/,
+  )
+  await expect(check({ statusCode: 401 }, { 'x-app': 'yes' })).rejects.toThrow(/response body/)
+})
+
+it('supports union types, optional mock headers and explicit content types', async () => {
+  const type = 'application/json; charset=utf-8'
+  const testing = createEndpointTesting({
+    ...contract,
+    routes: [
+      {
+        ...contract.routes[0],
+        responses: [
+          {
+            status: 200,
+            media: 'application/json',
+            schema: { type: ['string', 'number'] },
+            headers: { 'content-type': { const: type } },
+            optionalHeaders: ['content-type'],
+          },
+          {
+            status: 201,
+            media: 'application/json',
+            schema: { type: 'string' },
+            headers: { 'x-extra': { type: 'string' } },
+            optionalHeaders: ['x-extra'],
+          },
+        ],
+      },
+    ],
+  })
+  const mock = testing.mockEndpoint(path, {
+    method: 'get',
+    response: { status: 200, body: 123, headers: { 'content-type': type } },
+  })
+  const response = await resolveEndpointMock([mock], new Request(origin + '/items/123'))
+  expect(response?.headers.get('content-type')).toEqual(type)
+  const noHeaders = testing.mockEndpoint(path, {
+    method: 'get',
+    response: { status: 201, body: 'ok' },
+  })
+  expect((await resolveEndpointMock([noHeaders], new Request(origin + '/items/123')))?.status).toBe(
+    201,
+  )
+  await expect(
+    testing.assertEndpointResponse(path, {
+      method: 'get',
+      response: Response.json(false, { headers: { 'content-type': type } }),
+    }),
+  ).rejects.toThrow(/response body/)
+})

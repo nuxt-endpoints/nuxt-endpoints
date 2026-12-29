@@ -4,7 +4,7 @@ type BrowserRoute = {
   request(): {
     url(): string
     method(): string
-    headers(): Record<string, string>
+    allHeaders(): Promise<Record<string, string>>
     postData(): string | null
   }
   fallback(): Promise<void>
@@ -22,7 +22,11 @@ export async function installEndpointMocks(
     const r = route.request()
     const response = await resolveEndpointMock(
       mocks,
-      new Request(r.url(), { method: r.method(), headers: r.headers(), body: r.postData() }),
+      new Request(r.url(), {
+        method: r.method(),
+        headers: await r.allHeaders(),
+        body: r.postData(),
+      }),
       unmatched,
     )
     if (!response) return route.fallback()
