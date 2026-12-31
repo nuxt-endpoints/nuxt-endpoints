@@ -1,7 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import {
   analyzeEndpointContractSource,
   assertEndpointModuleEvaluated,
+  createRouteLoader,
   hasEndpointDefinition,
   resolveEndpointCarrierSource,
 } from '../src/discovery'
@@ -94,3 +98,55 @@ describe('canonical route module evaluation', () => {
     ).toThrow(/did not expose route contract metadata/)
   })
 })
+
+it.each([
+  { dev: false, _prepare: false, expected: 1 },
+  { dev: true, _prepare: false, expected: 2 },
+  { dev: false, _prepare: true, expected: 2 },
+])(
+  'shares imports only in production (dev=$dev, prepare=$_prepare)',
+  async ({ dev, _prepare, expected }) => {
+    const rootDir = await mkdtemp(join(tmpdir(), 'ne-discovery-'))
+    onTestFinished(() => rm(rootDir, { recursive: true, force: true }))
+    const shared = join(rootDir, 'shared.ts')
+    const source = "export { version } from '#shared'"
+    const one = join(rootDir, 'one.get.ts')
+    const two = join(rootDir, 'two.get.ts')
+    await writeFile(one, source)
+    await writeFile(two, source)
+
+    const options = { rootDir, alias: { '#shared': shared }, dev, _prepare }
+    const load = createRouteLoader(options)
+    await writeFile(shared, 'export const version = 1')
+    expect(await load(one, source)).toMatchObject({ version: 1 })
+    await writeFile(shared, 'export const version = 2')
+    expect(await load(two, source)).toMatchObject({ version: expected })
+    expect(await createRouteLoader(options)(one, source)).toMatchObject({ version: 2 })
+  },
+)
+
+it.each(["import('./optional')", "import('./nested')", 'read()'])(
+  'retries a failed %s in the next route even when the error was caught',
+  async (attempt) => {
+    const rootDir = await mkdtemp(join(tmpdir(), 'ne-discovery-'))
+    onTestFinished(() => rm(rootDir, { recursive: true, force: true }))
+    await writeFile(
+      join(rootDir, 'optional.ts'),
+      "throw new Error('unavailable'); export const name = 'optional'",
+    )
+    await writeFile(join(rootDir, 'nested.ts'), "import './optional'; export const name = 'nested'")
+    await writeFile(join(rootDir, 'shared.ts'), "export const read = () => import('./optional')")
+    const load = createRouteLoader({ rootDir, alias: {}, dev: false, _prepare: false })
+    for (const route of ['one', 'two', 'three']) {
+      const source = `
+        import { read } from './shared'
+        export let name = '${route}'
+        try { name = (await ${attempt}).name } catch {}
+      `
+      expect(await load(join(rootDir, route + '.get.ts'), source)).toMatchObject({ name: route })
+    }
+    await expect(load(join(rootDir, 'strict.get.ts'), "import './optional'")).rejects.toThrow(
+      'unavailable',
+    )
+  },
+)

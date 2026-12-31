@@ -16,7 +16,6 @@ import {
   useLogger,
 } from '@nuxt/kit'
 import type { Nuxt, NuxtModule } from '@nuxt/schema'
-import { createJiti } from 'jiti'
 import { camelCase } from 'scule'
 import {
   generateEndpointClient,
@@ -26,8 +25,12 @@ import {
   toImportPath,
 } from './codegen'
 import type { EndpointRouteHandler } from './codegen'
-import { assertEndpointModuleEvaluated, resolveEndpointCarrierSource } from './discovery'
-import type { ContractModuleLoaders } from './discovery'
+import {
+  assertEndpointModuleEvaluated,
+  createRouteLoader,
+  resolveEndpointCarrierSource,
+} from './discovery'
+import type { LoadRouteModule } from './discovery'
 import { collectNitroRouteHandlers } from './nitro-route-handlers'
 import type { NitroRouteHandlerDescriptor, NitroRouteHandlerSource } from './nitro-route-handlers'
 import { idempotencyMetadataWithoutRuntimeMessage } from './runtime/endpoint'
@@ -293,23 +296,6 @@ const nuxtEndpointsModule: NuxtEndpointsModule = defineNuxtModule<EndpointsModul
       : undefined
     let serverRouteConfigPathResolved = options.serverRouteConfig?.path !== undefined
 
-    const jiti = createJiti(nuxt.options.rootDir, {
-      alias: nuxt.options.alias,
-      moduleCache: false,
-    })
-    const loaders: ContractModuleLoaders = {
-      loadModule: async (path) => {
-        const restoreGlobals = installEndpointServerImportGlobals()
-        try {
-          return { module: await jiti.import<EndpointRouteModule>(path) }
-        } catch (error) {
-          return { error }
-        } finally {
-          restoreGlobals()
-        }
-      },
-    }
-
     addServerTemplate({
       filename: `#nuxt-${moduleName}/options`,
       getContents: () => `export default ${JSON.stringify(resolvedOptions, null, 2)}\n`,
@@ -444,7 +430,7 @@ const nuxtEndpointsModule: NuxtEndpointsModule = defineNuxtModule<EndpointsModul
         const serverHandlers = collectNitroRouteHandlers(nitro)
         const handlers = await composeHandlers(
           serverHandlers,
-          loaders,
+          createRouteLoader(nuxt.options),
           runtimePath !== undefined,
           requireAuthorizationDeclaration,
         )
@@ -549,7 +535,7 @@ export default nuxtEndpointsModule
 
 async function composeHandlers(
   handlers: NitroRouteHandlerDescriptor[],
-  loaders: ContractModuleLoaders,
+  loadRoute: LoadRouteModule,
   policyFileExists: boolean,
   requireAuthorizationDeclaration: boolean,
 ): Promise<EndpointRouteHandler[]> {
@@ -644,7 +630,7 @@ async function composeHandlers(
     }
     const route = handler.route
 
-    const detection = await detectEndpoint(handler, loaders)
+    const detection = await detectEndpoint(handler, loadRoute)
     if (!detection) {
       continue
     }
@@ -724,7 +710,7 @@ function isScannedRouteSource(handlerPath: string): boolean {
 
 async function detectEndpoint(
   handler: NitroRouteHandlerDescriptor,
-  loaders: ContractModuleLoaders,
+  loadRoute: LoadRouteModule,
 ): Promise<EndpointDetection | null> {
   if (!isScannedRouteSource(handler.handler)) {
     return null
@@ -737,16 +723,20 @@ async function detectEndpoint(
   if (source.kind === 'skip') {
     return null
   }
-  const loadResult = await loaders.loadModule(handler.handler)
-  const routeModuleEndpoint = getEndpointFromRouteModule(
-    loadResult.module as EndpointRouteModule | undefined,
-  )
-  if (routeModuleEndpoint) {
-    return routeModuleEndpoint
+  const restoreGlobals = installEndpointServerImportGlobals()
+  let routeModule: EndpointRouteModule | undefined
+  try {
+    routeModule = (await loadRoute(handler.handler, fileContent)) as EndpointRouteModule
+  } catch (error) {
+    assertEndpointModuleEvaluated(fileContent, handler.handler, error)
+    return null
+  } finally {
+    restoreGlobals()
   }
 
-  assertEndpointModuleEvaluated(fileContent, handler.handler, loadResult.error)
-  return null
+  const endpoint = getEndpointFromRouteModule(routeModule)
+  if (!endpoint) assertEndpointModuleEvaluated(fileContent, handler.handler)
+  return endpoint
 }
 
 function getEndpointFromRouteModule(
