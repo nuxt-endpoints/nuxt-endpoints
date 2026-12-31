@@ -16,7 +16,6 @@ import {
   useLogger,
 } from '@nuxt/kit'
 import type { Nuxt, NuxtModule } from '@nuxt/schema'
-import { createJiti } from 'jiti'
 import { camelCase } from 'scule'
 import {
   generateEndpointClient,
@@ -26,7 +25,11 @@ import {
   toImportPath,
 } from './codegen'
 import type { EndpointRouteHandler } from './codegen'
-import { assertEndpointModuleEvaluated, resolveEndpointCarrierSource } from './discovery'
+import {
+  assertEndpointModuleEvaluated,
+  createContractModuleLoaders,
+  resolveEndpointCarrierSource,
+} from './discovery'
 import type { ContractModuleLoaders } from './discovery'
 import { collectNitroRouteHandlers } from './nitro-route-handlers'
 import type { NitroRouteHandlerDescriptor, NitroRouteHandlerSource } from './nitro-route-handlers'
@@ -293,23 +296,6 @@ const nuxtEndpointsModule: NuxtEndpointsModule = defineNuxtModule<EndpointsModul
       : undefined
     let serverRouteConfigPathResolved = options.serverRouteConfig?.path !== undefined
 
-    const jiti = createJiti(nuxt.options.rootDir, {
-      alias: nuxt.options.alias,
-      moduleCache: false,
-    })
-    const loaders: ContractModuleLoaders = {
-      loadModule: async (path) => {
-        const restoreGlobals = installEndpointServerImportGlobals()
-        try {
-          return { module: await jiti.import<EndpointRouteModule>(path) }
-        } catch (error) {
-          return { error }
-        } finally {
-          restoreGlobals()
-        }
-      },
-    }
-
     addServerTemplate({
       filename: `#nuxt-${moduleName}/options`,
       getContents: () => `export default ${JSON.stringify(resolvedOptions, null, 2)}\n`,
@@ -444,7 +430,7 @@ const nuxtEndpointsModule: NuxtEndpointsModule = defineNuxtModule<EndpointsModul
         const serverHandlers = collectNitroRouteHandlers(nitro)
         const handlers = await composeHandlers(
           serverHandlers,
-          loaders,
+          createContractModuleLoaders(nuxt.options, installEndpointServerImportGlobals),
           runtimePath !== undefined,
           requireAuthorizationDeclaration,
         )
@@ -737,7 +723,7 @@ async function detectEndpoint(
   if (source.kind === 'skip') {
     return null
   }
-  const loadResult = await loaders.loadModule(handler.handler)
+  const loadResult = await loaders.loadModule(handler.handler, fileContent)
   const routeModuleEndpoint = getEndpointFromRouteModule(
     loadResult.module as EndpointRouteModule | undefined,
   )

@@ -1,7 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import {
   analyzeEndpointContractSource,
   assertEndpointModuleEvaluated,
+  createContractModuleLoaders,
   hasEndpointDefinition,
   resolveEndpointCarrierSource,
 } from '../src/discovery'
@@ -92,5 +96,53 @@ describe('canonical route module evaluation', () => {
         '/server/api/items.get.ts',
       ),
     ).toThrow(/did not expose route contract metadata/)
+  })
+})
+
+describe('route discovery module cache', () => {
+  async function fixture() {
+    const rootDir = await mkdtemp(join(tmpdir(), 'ne-discovery-'))
+    onTestFinished(() => rm(rootDir, { recursive: true, force: true }))
+    const shared = join(rootDir, 'shared.ts')
+    const edit = (version: number) =>
+      writeFile(shared, `export const schema = { version: ${version} }`)
+    await edit(1)
+    const source = "import { schema } from '#shared'; export default schema"
+    const routes = ['one.get.ts', 'two.get.ts'].map((file) => join(rootDir, file))
+    await Promise.all(routes.map((path) => writeFile(path, source)))
+
+    function scan(dev = false, _prepare = false) {
+      const loaders = createContractModuleLoaders(
+        { rootDir, alias: { '#shared': shared }, dev, _prepare },
+        () => () => {},
+      )
+      return async (path: string) => {
+        const { module, error } = await loaders.loadModule(path, source)
+        if (error) throw error
+        return (module as { default: unknown }).default
+      }
+    }
+    return { edit, routes, scan }
+  }
+
+  it('evaluates shared imports once per production pass and picks up edits on the next build', async () => {
+    const { edit, routes, scan } = await fixture()
+    const load = scan()
+    const first = await load(routes[0])
+    expect(first).toEqual({ version: 1 })
+    expect(await load(routes[1])).toBe(first)
+    await edit(2)
+    expect(await scan()(routes[0])).toEqual({ version: 2 })
+  })
+
+  it.each([
+    { dev: true, _prepare: false },
+    { dev: false, _prepare: true },
+  ])('reloads shared imports with dev=$dev and prepare=$_prepare', async ({ dev, _prepare }) => {
+    const { edit, routes, scan } = await fixture()
+    const load = scan(dev, _prepare)
+    expect(await load(routes[0])).toEqual({ version: 1 })
+    await edit(2)
+    expect(await load(routes[0])).toEqual({ version: 2 })
   })
 })
