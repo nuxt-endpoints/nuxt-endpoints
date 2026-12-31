@@ -1,8 +1,10 @@
 import { expect, it, vi } from 'vitest'
+import { effectScope } from 'vue'
 import { z } from 'zod'
 import { decodeEvents, readStreamResponse } from '../src/runtime/sse'
 import { streamMetadata, streamResponder } from '../src/runtime/sse-server'
 import { createEndpointClient, type EndpointCall } from '../src/runtime/client'
+import { useEndpointStream } from '../src/runtime/use-endpoint-stream'
 
 const sse = { names: ['delta', 'done'], maxEventBytes: 256 }
 const contract = { media: 'text/event-stream', events: { delta: z.string(), done: z.boolean() } }
@@ -144,7 +146,36 @@ it('preserves POST, headers, body and status narrowing with no retries', async (
   ).resolves.toMatchObject({ status: 429, body: { message: 'busy' } })
   await expect(readStreamResponse(Response.json({}), sse)).rejects.toThrow(/Unexpected/)
 })
-
+it('starts explicitly and stops when its Vue scope closes', async () => {
+  const scope = effectScope()
+  let signal: AbortSignal | undefined
+  const stream = scope.run(() =>
+    useEndpointStream(
+      () => ({
+        stream: async (options) => {
+          signal = options.signal
+          return {
+            status: 200 as const,
+            events: (async function* () {
+              yield 1
+              yield 2
+            })(),
+          }
+        },
+      }),
+      { initial: () => 0, reduce: (value, n) => value + n },
+    ),
+  )!
+  expect(signal).toBeUndefined()
+  await stream.start()
+  expect(stream.data.value).toBe(3)
+  expect(stream.state.value).toBe('complete')
+  const pending = stream.start()
+  scope.stop()
+  await pending
+  expect(signal!.aborted).toBe(true)
+  expect(stream.state.value).toBe('stopped')
+})
 it('decodes CR-only and mixed line endings even when split across chunks', async () => {
   const input = 'event: delta\rdata: "A"\r\revent: done\r\ndata: true\n\r\n'
   expect(await collect(decodeEvents(split(input), sse))).toEqual([

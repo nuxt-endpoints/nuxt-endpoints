@@ -1,6 +1,6 @@
 ---
 title: Typed event streams
-description: Send validated Server-Sent Events and consume them with Fetch.
+description: Send validated Server-Sent Events and consume them with Fetch or Vue.
 ---
 
 ## Declare events
@@ -58,3 +58,16 @@ if (result.status === 200) {
 ```
 
 Each `.stream()` opens a new request. There is no automatic retry, reconnect or resume. Abort the controller or leave the loop to cancel. Normal await and `.raw()` keep their existing media behavior. Omit `events` for opaque streams.
+
+## Vue
+
+Create the composable during setup. Call `start` from a client interaction or `onMounted`. The scope stops it on disposal. Starting again resets the reducer and cancels the previous request.
+
+```ts
+const { data, state, start, stop, failure, error } = useEndpointStream(request, {
+  initial: () => '',
+  reduce: (text, message) => (message.event === 'delta' ? text + message.data.text : text),
+})
+```
+
+Read `failure` for HTTP failures and `error` for transport, decoding or reducer errors. State moves from idle through connecting and streaming to complete, stopped or error.
