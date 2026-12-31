@@ -625,3 +625,25 @@ function createEvent(input: {
     },
   } as unknown as H3Event
 }
+
+it('rejects a wrapper substituting an unrelated stream before or after next', async () => {
+  const { defineEndpointContract, defineEndpointHandler } = await import('./internal-runtime')
+  const { streamResponder } = await import('../src/runtime/sse-server')
+  const { z } = await import('zod')
+  const contract = { media: 'text/event-stream', events: { delta: z.string() } } as const
+  const def = defineEndpointContract({ responses: { 200: contract } })
+  const produce = (schema: typeof contract) =>
+    streamResponder(schema, new AbortController().signal)(200, async function* () {
+      yield { event: 'delta', data: 'ok' }
+    })
+  for (const callNext of [true, false]) {
+    const handler = defineEndpointHandler(def, () => produce(contract))
+    handler.__set_endpoint_runtime__({
+      wrapHandler: async (_, next) => {
+        if (callNext) await next()
+        return { status: 200, body: produce({ ...contract }).body, explicitStatus: true }
+      },
+    })
+    await expect(handler(createEvent({}))).rejects.toThrow(/event.stream/)
+  }
+})

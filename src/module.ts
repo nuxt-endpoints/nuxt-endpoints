@@ -1,3 +1,4 @@
+import { streamMetadata } from './runtime/sse-server'
 import { createHash } from 'node:crypto'
 import fsp from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
@@ -165,6 +166,7 @@ type EndpointMethodDetection = {
   idempotencyRuntimeGaps?: readonly string[]
   /** Set when any declared status is a media response, so it is never parsed. */
   mediaResponse?: true
+  sse?: { names: readonly string[]; maxEventBytes: number }
   /** Set when the route declares `form`, with its field attributes resolved. */
   form?: EndpointFormRouteMetadata
   pagination?: EndpointPaginationRouteMetadata
@@ -629,6 +631,8 @@ async function composeHandlers(
     }
 
     const { name, idempotency, idempotencyRuntimeGaps, mediaResponse, form, pagination } = detection
+    if (detection.sse && method !== 'post' && method !== 'get')
+      throw new TypeError('Typed SSE requires GET or POST')
     if (name !== undefined) {
       if (!isValidEndpointName(name)) {
         throw new Error(
@@ -673,6 +677,7 @@ async function composeHandlers(
       route,
       method,
       ...(name !== undefined ? { name } : {}),
+      ...(detection.sse ? { sse: detection.sse } : {}),
       ...(mediaResponse ? { mediaResponse: true as const } : {}),
       ...(idempotency ? { idempotency } : {}),
       ...(form ? { form } : {}),
@@ -834,6 +839,7 @@ export function getEndpointFromCarrier(
 
   const authorization = normalizeEndpointAuthorization(definition.authorization)
   const mediaResponse = hasMediaResponse(definition)
+  const sse = streamMetadata(definition)
   const idempotency = parseEndpointIdempotencyMetadata(definition.idempotency)
   const form = resolveFormMetadata(definition)
   const pagination = definition.pagination
@@ -852,6 +858,7 @@ export function getEndpointFromCarrier(
   }
   return {
     ...(definition.name !== undefined ? { name: definition.name } : {}),
+    ...(sse ? { sse } : {}),
     ...(authorization !== undefined ? { authorizationDeclared: true as const } : {}),
     ...(mediaResponse ? { mediaResponse: true as const } : {}),
     ...(idempotency ? { idempotency } : {}),

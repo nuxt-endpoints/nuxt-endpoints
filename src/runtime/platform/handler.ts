@@ -37,3 +37,20 @@ export function getRuntimeWebRequest(event: RuntimeEvent): Request {
 export function getRuntimeMethod(event: RuntimeEvent): string {
   return event.method
 }
+
+/** Legacy toWebRequest does not forward a socket closing after the request body was read. */
+export function streamSignal(event: RuntimeEvent, request: Request) {
+  if (event.req instanceof Request || !event.node?.res) return request.signal
+  const response = event.node.res
+  const disconnected = new AbortController()
+  if (response.destroyed) disconnected.abort()
+  else response.once('close', () => disconnected.abort())
+  return AbortSignal.any([request.signal, disconnected.signal])
+}
+
+/** H3 v1 leaves a failed Web stream open once the response has started. */
+export function terminateFailedStream(event: RuntimeEvent) {
+  if (event.req instanceof Request) return
+  const response = event.node?.res
+  if (response?.headersSent && !response.writableEnded && !response.destroyed) response.destroy()
+}

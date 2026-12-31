@@ -642,9 +642,20 @@ function responseSchema(
   // representation is described the way OpenAPI describes opaque bytes.
   if (isMediaResponseContract(response)) {
     const declared = mediaSchemaFor(response, contentType)
-    return declared
+    const schema: JsonSchema = declared
       ? toJsonSchema(declared, schemaContext, { mode: 'output' })
       : { type: 'string', contentEncoding: 'binary' }
+    if (response.events)
+      return {
+        ...(typeof schema === 'object' ? schema : { allOf: [schema] }),
+        'x-ne-sse-events': Object.fromEntries(
+          Object.entries(response.events).map(([name, event]) => [
+            name,
+            toJsonSchema(event, schemaContext, { mode: 'output' }),
+          ]),
+        ),
+      }
+    return schema
   }
   if (typeof response === 'object' && response !== null && 'body' in response) {
     return toJsonSchema(response.body, schemaContext, { mode: 'output' })

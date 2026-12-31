@@ -1,3 +1,4 @@
+import { streamMetadata, isValidatedStream } from './sse-server'
 import { ProviderFailure } from './endpoint-middleware'
 import {
   throwAuthorizationContractError,
@@ -423,6 +424,16 @@ export class DefinedEndpoint<const DEFINITION extends EndpointDefinition> {
         }
         assertSupportedResponseBody(response.body)
       }
+      // A wrapper may replace the handler result or skip the handler entirely.
+      const stream = this.definition.responses?.[200]
+      if (
+        isMediaResponseContract(stream) &&
+        stream.events &&
+        response.status === 200 &&
+        !isValidatedStream(response.body, stream)
+      ) {
+        throw new TypeError('Typed SSE responses require event.stream() for this endpoint')
+      }
       return applyEndpointResponse(event, response, this.definition) as EndpointHandlerSuccessBody<
         DEFINITION,
         unknown
@@ -581,6 +592,13 @@ export class DefinedEndpoint<const DEFINITION extends EndpointDefinition> {
       })
     }
 
+    if (
+      isMediaResponseContract(contract) &&
+      contract.events &&
+      !isValidatedStream(body, contract)
+    ) {
+      throw new TypeError('Typed SSE responses require event.stream()')
+    }
     if (!enabled || !contract) {
       return
     }
@@ -1062,6 +1080,7 @@ export function validateEndpointDefinition(contract: EndpointDefinition): void {
   validateEndpointIdempotencyDefinition(contract.idempotency)
   validateEndpointBodyDefinition(contract.body)
   validateEndpointResponseDefinitions(contract)
+  streamMetadata(contract)
 }
 
 function validateEndpointName(name: EndpointDefinition['name']): void {
