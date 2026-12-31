@@ -124,3 +124,29 @@ it.each([
     expect(await createRouteLoader(options)(one, source)).toMatchObject({ version: 2 })
   },
 )
+
+it.each(["import('./optional')", "import('./nested')", 'read()'])(
+  'retries a failed %s in the next route even when the error was caught',
+  async (attempt) => {
+    const rootDir = await mkdtemp(join(tmpdir(), 'ne-discovery-'))
+    onTestFinished(() => rm(rootDir, { recursive: true, force: true }))
+    await writeFile(
+      join(rootDir, 'optional.ts'),
+      "throw new Error('unavailable'); export const name = 'optional'",
+    )
+    await writeFile(join(rootDir, 'nested.ts'), "import './optional'; export const name = 'nested'")
+    await writeFile(join(rootDir, 'shared.ts'), "export const read = () => import('./optional')")
+    const load = createRouteLoader({ rootDir, alias: {}, dev: false, _prepare: false })
+    for (const route of ['one', 'two', 'three']) {
+      const source = `
+        import { read } from './shared'
+        export let name = '${route}'
+        try { name = (await ${attempt}).name } catch {}
+      `
+      expect(await load(join(rootDir, route + '.get.ts'), source)).toMatchObject({ name: route })
+    }
+    await expect(load(join(rootDir, 'strict.get.ts'), "import './optional'")).rejects.toThrow(
+      'unavailable',
+    )
+  },
+)

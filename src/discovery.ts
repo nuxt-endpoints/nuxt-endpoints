@@ -1,5 +1,5 @@
 import type { NuxtOptions } from '@nuxt/schema'
-import { createJiti } from 'jiti'
+import { createJiti, type ModuleCache } from 'jiti'
 
 export type EndpointContractAnalysis = { kind: 'none' } | { kind: 'co-located' }
 
@@ -14,9 +14,21 @@ export function createRouteLoader({
   const jiti = createJiti(rootDir, { alias, moduleCache: false })
   if (dev || _prepare) return (path) => jiti.import(path)
 
-  // Share imports within one scan without populating Node's process-wide require cache.
-  const cache = {}
-  return async (filename, source) => jiti.evalModule(source, { filename, async: true, cache })
+  // Jiti caches a module before evaluating it, even if a route catches an import
+  // failure. Keep completed imports on the prototype so each scan step only
+  // needs to inspect the entries added while evaluating this route.
+  const shared: ModuleCache = {}
+  const cache = Object.create(shared) as ModuleCache
+  return async (filename, source) => {
+    try {
+      return await jiti.evalModule(source, { filename, async: true, cache })
+    } finally {
+      for (const [id, entry] of Object.entries(cache)) {
+        if (entry.loaded) shared[id] = entry
+        delete cache[id]
+      }
+    }
+  }
 }
 
 export type EndpointCarrierSource = { kind: 'skip' } | { kind: 'route-module' }
