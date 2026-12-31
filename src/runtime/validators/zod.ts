@@ -15,6 +15,7 @@ export type ZodV4SchemaLike = ZodLike & {
   readonly _zod?: {
     readonly def?: {
       readonly type?: string
+      readonly in?: ZodV4SchemaLike
     }
   }
   readonly description?: string
@@ -82,7 +83,7 @@ export async function parseZodLike<SCHEMA extends ZodLike>(
 export function zodV4ToOpenApiSchema(
   schema: ZodV4SchemaLike,
   context: JsonSchemaConversionContext,
-  io: 'input' | 'output' = 'output',
+  io: 'input' | 'output' | 'query' = 'output',
 ): JsonSchema {
   if (typeof schema.toJSONSchema !== 'function') {
     throw new Error(
@@ -91,10 +92,18 @@ export function zodV4ToOpenApiSchema(
   }
 
   const converted = schema.toJSONSchema({
-    io,
+    io: io === 'query' ? 'input' : io,
     unrepresentable: 'any',
     override({ zodSchema, jsonSchema }) {
-      if (zodSchema._zod?.def?.type === 'date') {
+      const def = zodSchema._zod?.def
+      // A preprocessor or catch can accept raw inputs that its inner schema
+      // cannot describe. Keep those fields opaque only for query coercion.
+      if (
+        io === 'query' &&
+        (def?.type === 'catch' || (def?.type === 'pipe' && def.in?._zod?.def?.type === 'transform'))
+      ) {
+        for (const key of Object.keys(jsonSchema)) delete jsonSchema[key]
+      } else if (def?.type === 'date') {
         Object.assign(jsonSchema, { type: 'string', format: 'date-time' })
       }
     },
@@ -103,6 +112,10 @@ export function zodV4ToOpenApiSchema(
   if (!isJsonSchema(converted)) {
     return {}
   }
+
+  // Query inspection only needs the local definitions. A named root may
+  // already be a reference to its own entry in $defs.
+  if (io === 'query') return normalizeZodJsonSchema(converted, context, undefined)
 
   const metadata = schema.meta?.()
   const componentName =

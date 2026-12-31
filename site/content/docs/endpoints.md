@@ -45,7 +45,9 @@ For query fields that the input schema identifies as arrays, send one key per it
 For example, `?tag=red` yields `['red']` and `?tag=red&tag=blue` yields `['red', 'blue']`.
 With no key, required arrays receive `[]` and optional arrays stay absent. Use
 `z.array(z.string()).min(1)` to reject a missing or empty list. Fields that also
-accept scalars keep the original query representation.
+accept scalars keep the original query representation. Zod fields using
+`z.preprocess()` or `.catch()` also receive the original query input so their
+own parsing and fallback logic can run.
 
 The optional name creates a typed shorthand for the same HTTP request:
 
