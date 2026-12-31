@@ -47,6 +47,10 @@
     "./runtime": {
       "types": "./dist/runtime/index.d.ts",
       "import": "./dist/runtime/index.js"
+    },
+    "./client": {
+      "types": "./dist/runtime/external.d.ts",
+      "import": "./dist/runtime/external.js"
     }
   },
   "publishConfig": {

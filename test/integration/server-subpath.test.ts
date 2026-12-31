@@ -4,9 +4,14 @@ import { describe, expect, it } from 'vitest'
 if (process.env.NUXT_ENDPOINTS_E2E === '1') {
   const { setup, url } = await import('@nuxt/test-utils/e2e')
   describe('internal requests below the application base URL', async () => {
+    // The main authorization suite writes to this fixture's contract directory in parallel.
+    const nuxtConfig = {
+      app: { baseURL: '/shop/' },
+      endpoints: { contractExport: { enabled: false } },
+    }
     await setup({
       rootDir: fileURLToPath(new URL('../fixtures/authorization', import.meta.url)),
-      nuxtConfig: { app: { baseURL: '/shop/' } },
+      nuxtConfig,
       server: true,
       port: 54832,
       setupTimeout: 120000,

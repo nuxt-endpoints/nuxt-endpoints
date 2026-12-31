@@ -1,7 +1,10 @@
+import { publishWirePackage } from './codegen/publish-wire'
+import { generateWirePackage, type WireSource, type ContractExportOptions } from './codegen/wire'
+import { validateServerRouteConfig, type ServerRouteConfig } from './runtime/server-route-config'
 import { streamMetadata } from './runtime/sse-server'
 import { createHash } from 'node:crypto'
 import fsp from 'node:fs/promises'
-import { dirname, isAbsolute, join } from 'node:path'
+import { dirname, isAbsolute, join, resolve as resolvePath } from 'node:path'
 import {
   addImports,
   addServerHandler,
@@ -53,6 +56,7 @@ import { isReservedEndpointName, isValidEndpointName } from './runtime/endpoint-
 import { normalizeEndpointIdempotencyMetadata } from './runtime/idempotency-contract'
 
 export type EndpointsModuleOptions = {
+  contractExport?: ContractExportOptions
   openApi?: boolean | EndpointsOpenApiModuleOptions
   client?: EndpointsClientModuleOptions
   runtime?: EndpointsRuntimeModuleOptions
@@ -483,12 +487,28 @@ const nuxtEndpointsModule: NuxtEndpointsModule = defineNuxtModule<EndpointsModul
         routePatterns = serverHandlers.flatMap(({ route, method, middleware }) =>
           route && !middleware ? [{ route, method }] : [],
         )
+        const sources: WireSource[] = []
         const handlers = await composeHandlers(
           serverHandlers,
           loaders,
           runtimePath !== undefined,
           requireAuthorizationDeclaration,
+          options.contractExport?.enabled ? sources : undefined,
         )
+        const exportOptions = options.contractExport
+        if (exportOptions?.enabled) {
+          let config: ServerRouteConfig | undefined
+          if (serverRouteConfigPath) {
+            const result = await loaders.loadModule(serverRouteConfigPath)
+            if (result.error) throw result.error
+            const candidate = (result.module as { default?: unknown })?.default
+            validateServerRouteConfig(candidate)
+            config = candidate
+          }
+          const files = generateWirePackage(exportOptions, sources, config)
+          const dir = resolvePath(nuxt.options.rootDir, exportOptions.outputDir)
+          await publishWirePackage(dir, files)
+        }
         if (nativeFetch) {
           const nextProjections = new Map<string, { method: string; file: string }[]>()
           for (const { route, handler, method, methodGroup } of handlers) {
@@ -598,6 +618,7 @@ async function composeHandlers(
   loaders: ContractModuleLoaders,
   policyFileExists: boolean,
   requireAuthorizationDeclaration: boolean,
+  sources?: WireSource[],
 ): Promise<EndpointRouteHandler[]> {
   const endpointHandlers: EndpointRouteHandler[] = []
   const missingDeclarations: string[] = []
@@ -673,6 +694,8 @@ async function composeHandlers(
         `[nuxt-endpoints] Route ${handler.handler} (${route}) declares cursor pagination, but its method is ${method.toUpperCase()}. Cursor pagination is only supported on GET routes.`,
       )
     }
+    const definition = detectedDefinitions.get(detection)
+    if (sources && definition) sources.push({ path: route, method, definition })
     endpointHandlers.push({
       ...handler,
       route,
@@ -823,6 +846,7 @@ function getEndpointMethodDetections(
 
 // Exported for focused unit testing of the build-time idempotency gap
 // computation without needing a full Nitro route-discovery/jiti pipeline.
+const detectedDefinitions = new WeakMap<EndpointMethodDetection, EndpointDefinition>()
 export function getEndpointFromCarrier(
   carrier: EndpointExport | undefined,
 ): EndpointMethodDetection | null {
@@ -857,7 +881,7 @@ export function getEndpointFromCarrier(
   if (idempotency && definition.headers) {
     assertNoIdempotencyHeaderSchemaCollision(definition.headers, idempotency.headerName)
   }
-  return {
+  const detected = {
     ...(definition.name !== undefined ? { name: definition.name } : {}),
     ...(sse ? { sse } : {}),
     ...(authorization !== undefined ? { authorizationDeclared: true as const } : {}),
@@ -867,6 +891,8 @@ export function getEndpointFromCarrier(
     ...(pagination ? { pagination } : {}),
     ...(idempotencyRuntimeGaps?.length ? { idempotencyRuntimeGaps } : {}),
   }
+  detectedDefinitions.set(detected, definition)
+  return detected
 }
 
 /** Runtime/build-time counterpart of NativeFormProjectionConstraint. */

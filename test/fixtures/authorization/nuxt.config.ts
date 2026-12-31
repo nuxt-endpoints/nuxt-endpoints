@@ -9,6 +9,15 @@ export default defineNuxtConfig({
   ...(checkMissing ? { buildDir: '.nuxt/undeclared' } : {}),
   modules: [NuxtEndpoints],
   endpoints: {
+    contractExport: {
+      enabled: true,
+      outputDir: '.nuxt/contract',
+      packageName: '@fixture/resources',
+      include: [
+        { path: '/api/resources', method: 'post' },
+        { path: '/api/tags', method: 'get' },
+      ],
+    },
     authorization: { requireDeclaration: true },
     openApi: { enabled: true, authorizationExtension: true },
   },
