@@ -18,9 +18,10 @@ if (process.env.NUXT_ENDPOINTS_E2E === '1') {
     })
     it('preserves encoded parameters and blocks conflicting routes', async () => {
       const res = await fetch(new URL('/shop/api/route-probe', url('/')))
-      expect(await res.json()).toEqual({
+      expect(await res.json()).toMatchObject({
         allowed: { id: '東京 + Zürich' },
         conflicts: ['ENDPOINT_ROUTE_CONFLICT', 'ENDPOINT_ROUTE_CONFLICT'],
+        tool: { isError: true, structuredContent: { code: 'ENDPOINT_ROUTE_CONFLICT' } },
         executions: 0,
       })
     })

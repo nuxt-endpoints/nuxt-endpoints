@@ -283,6 +283,11 @@ const nuxtEndpointsModule: NuxtEndpointsModule = defineNuxtModule<EndpointsModul
       filename: '#nuxt-endpoints/server',
       getContents: () => `export {getEndpointContract,invokeEndpoint} from ${serverModule}\n`,
     })
+    const mcpModule = JSON.stringify(toImportPath(resolve('./runtime/mcp')))
+    addServerTemplate({
+      filename: '#nuxt-endpoints/mcp',
+      getContents: () => `export {createEndpointTools} from ${mcpModule}\n`,
+    })
     addTypeTemplate(
       {
         filename: 'types/endpoints-server.d.ts',
@@ -290,6 +295,9 @@ const nuxtEndpointsModule: NuxtEndpointsModule = defineNuxtModule<EndpointsModul
         type Server = import(${serverModule}).EndpointServer<import('./endpoints').EndpointRouteMap>
         export const getEndpointContract: Server['getEndpointContract']
         export const invokeEndpoint: Server['invokeEndpoint']
+      }
+      declare module '#nuxt-endpoints/mcp' {
+        export const createEndpointTools: import(${mcpModule}).CreateEndpointTools<import('./endpoints').EndpointRouteMap>
       }\n`,
       },
       { nitro: true, nuxt: true },

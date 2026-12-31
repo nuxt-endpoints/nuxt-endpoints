@@ -1,3 +1,4 @@
+import { createEndpointTools } from '#nuxt-endpoints/mcp'
 import { invokeEndpoint } from '#nuxt-endpoints/server'
 import { executionCount } from '../other-route'
 
@@ -10,5 +11,12 @@ export default defineEventHandler(async () => {
     lookup('staff', 'me').catch((error) => error.code),
     lookup('admin', '42').catch((error) => error.code),
   ])
-  return { allowed, conflicts, executions: executionCount() - before }
+  const tools = createEndpointTools([
+    { name: 'lookup', path: '/api/lookup/:group/:id', method: 'GET' },
+  ])
+  const tool = await tools.callTool({
+    name: 'lookup',
+    arguments: { params: { group: 'admin', id: '42' } },
+  })
+  return { allowed, conflicts, tool, executions: executionCount() - before }
 })

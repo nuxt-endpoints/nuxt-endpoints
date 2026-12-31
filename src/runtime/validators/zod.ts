@@ -13,9 +13,13 @@ import {
 
 export type ZodV4SchemaLike = ZodLike & {
   readonly _zod?: {
+    readonly optin?: string
     readonly def?: {
       readonly type?: string
       readonly in?: ZodV4SchemaLike
+      readonly out?: ZodV4SchemaLike
+      readonly options?: readonly ZodV4SchemaLike[]
+      readonly innerType?: ZodV4SchemaLike
     }
   }
   readonly description?: string
@@ -40,6 +44,19 @@ export function isZodV4SchemaLike(schema: unknown): schema is ZodV4SchemaLike {
 }
 
 export function isZodOptionalSchema(schema: unknown): boolean {
+  // Zod's isOptional() parses undefined synchronously. Discovery must not
+  // run application preprocessors or transforms, which may be asynchronous.
+  if (isZodV4SchemaLike(schema)) {
+    const def = schema._zod?.def
+    if (def?.type === 'pipe')
+      return isZodOptionalSchema(def.in?._zod?.def?.type === 'transform' ? def.out : def.in)
+    if (def?.type === 'union' && def.options) return def.options.some(isZodOptionalSchema)
+    if (def?.type === 'nullable') return isZodOptionalSchema(def.innerType)
+    return (
+      schema._zod?.optin === 'optional' ||
+      ['any', 'unknown', 'undefined', 'void'].includes(def?.type ?? '')
+    )
+  }
   return (
     isObject(schema) &&
     typeof (schema as ZodV4SchemaLike).isOptional === 'function' &&

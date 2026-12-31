@@ -1,3 +1,4 @@
+import { isZodOptionalSchema } from '../src/runtime/validators/zod'
 import { describe, expect, it } from 'vitest'
 import { Schema } from 'effect'
 import * as v from 'valibot'
@@ -335,4 +336,12 @@ describe('toJsonSchema', () => {
       },
     })
   })
+})
+
+it('keeps optional unions and async Zod pipes distinct from required inputs', () => {
+  const transform = async (v: unknown) => v
+  expect(isZodOptionalSchema(z.union([z.string(), z.undefined()]))).toBe(true)
+  expect(isZodOptionalSchema(z.string().optional().transform(transform))).toBe(true)
+  expect(isZodOptionalSchema(z.preprocess(transform, z.string()).nullable())).toBe(false)
+  expect(isZodOptionalSchema(z.preprocess(transform, z.string()).optional())).toBe(true)
 })

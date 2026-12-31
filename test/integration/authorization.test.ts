@@ -12,6 +12,15 @@ if (process.env.NUXT_ENDPOINTS_E2E === '1') {
       setupTimeout: 120000,
     })
 
+    it('rejects unauthorized and cancelled MCP writes before mutation', async () => {
+      const results = await $fetch('/api/mutate', { headers: { 'x-actor': 'owner' } })
+      expect(results).toMatchObject([
+        { isError: true, structuredContent: { status: 403 } },
+        { isError: true, structuredContent: { status: 403 } },
+        { isError: true, structuredContent: { error: 'Endpoint invocation failed' } },
+        { isError: false, structuredContent: { status: 200, body: { id: 'allowed!', writes: 1 } } },
+      ])
+    })
     it('runs authorized internal calls through the same middleware and validators', async () => {
       await expect($fetch('/api/internal')).resolves.toEqual({
         valid: true,
@@ -19,9 +28,33 @@ if (process.env.NUXT_ENDPOINTS_E2E === '1') {
         statuses: [200, 403, 409, 400],
       })
     })
+    it('exposes only selected MCP tools and keeps identity out of tool arguments', async () => {
+      const result = await $fetch<{ list: { tools: unknown[] }; results: unknown[] }>('/api/tool')
+      expect(result.list.tools).toHaveLength(1)
+      expect(result.list.tools[0]).toMatchObject({
+        name: 'read_resource',
+        inputSchema: {
+          properties: { body: { type: 'object', properties: { id: { type: 'number' } } } },
+          additionalProperties: false,
+        },
+      })
+      expect(result.results).toMatchObject([
+        { isError: false, structuredContent: { status: 200, body: { id: 1 } } },
+        { isError: true, structuredContent: { status: 409 } },
+        { isError: true, structuredContent: { status: 403 } },
+        { isError: true, structuredContent: { status: 400 } },
+        { isError: true, structuredContent: { error: 'Invalid tool arguments' } },
+        { isError: true, structuredContent: { error: 'Unknown tool' } },
+      ])
+    })
 
     it('preserves array query shape across internal and direct HTTP calls', async () => {
-      await expect($fetch('/api/tag-probe')).resolves.toEqual([[], ['red'], ['red', 'blue']])
+      await expect($fetch('/api/tag-probe')).resolves.toEqual(
+        [[], ['red'], ['red', 'blue']].map((tag) => ({
+          direct: tag,
+          tool: { status: 200, body: { tag } },
+        })),
+      )
       await expect($fetch('/api/tags?tag=red&filter=x')).resolves.toEqual({
         tag: ['red'],
         filter: ['x'],
@@ -54,11 +87,14 @@ if (process.env.NUXT_ENDPOINTS_E2E === '1') {
     })
 
     it('checks the selected route before executing an internal request', async () => {
-      await expect($fetch('/api/route-probe')).resolves.toEqual({
+      const result = await $fetch<{ tool: unknown }>('/api/route-probe')
+      expect(result).toMatchObject({
         allowed: { id: '東京 + Zürich' },
         conflicts: ['ENDPOINT_ROUTE_CONFLICT', 'ENDPOINT_ROUTE_CONFLICT'],
         executions: 0,
+        tool: { isError: true, structuredContent: { code: 'ENDPOINT_ROUTE_CONFLICT' } },
       })
+      expect(JSON.stringify(result.tool)).not.toMatch(/admin|lookup|42/)
       await expect($fetch('/api/lookup/admin/42')).resolves.toEqual({ other: true })
     })
 

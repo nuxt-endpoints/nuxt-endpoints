@@ -174,6 +174,20 @@ export default defineEndpoint({
 `,
   )
 
+  await writeFile(
+    join(smokeRoot, 'server/api/tools.get.ts'),
+    `import { createEndpointTools } from '#nuxt-endpoints/mcp'
+import { getEndpointContract } from '#nuxt-endpoints/server'
+
+export default async function () {
+  const tools = createEndpointTools([{ name: 'echo', path: '/api/echo', method: 'post' }])
+  const contract = getEndpointContract('/api/echo', 'POST')
+  const result = await tools.callTool({ name: 'echo', arguments: { body: { message: 'tool' } } },
+    { idempotencyKey: 'packed-tool' })
+  return { valid: contract.validate.body.safeParse({ message: 'tool' }).success, result }
+}
+`,
+  )
   run('vp', ['install'], smokeRoot)
   run('vp', ['exec', 'nuxi', 'prepare'], smokeRoot)
 
@@ -247,6 +261,9 @@ export default defineEndpoint({
   })
   assertEqual(echo.status, 201, 'endpoint response status')
   assertEqual((await echo.json()).message, 'hello', 'endpoint response body')
+  const tool = await (await fetch(`${baseURL}/api/tools`)).json()
+  assertEqual(tool.valid, true, 'server-side contract')
+  assertEqual(tool.result.structuredContent.body.message, 'tool', 'MCP invocation')
   const page = await fetch(baseURL)
   assertEqual(page.status, 200, 'generated client SSR status')
   assertIncludes(
