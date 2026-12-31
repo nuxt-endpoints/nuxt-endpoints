@@ -140,14 +140,14 @@ describe('path-based endpoint client types', () => {
       body: { name: 'Tom' },
     })
 
-    expectTypeOf(result.status).toEqualTypeOf<201 | 400 | 401 | 409 | 422 | 503>()
+    expectTypeOf(result.status).toEqualTypeOf<201 | 400 | 401 | 403 | 409 | 422 | 503>()
 
     if (result.status === 401) {
       expectTypeOf(result.body).toEqualTypeOf<{ error: 'unauthorized' }>()
     } else if (result.status === 503) {
       expectTypeOf(result.body).toEqualTypeOf<{ error: 'unavailable' }>()
     } else {
-      expectTypeOf(result.status).toEqualTypeOf<201 | 400 | 409 | 422>()
+      expectTypeOf(result.status).toEqualTypeOf<201 | 400 | 403 | 409 | 422>()
     }
   })
 

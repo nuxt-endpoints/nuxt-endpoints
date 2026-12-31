@@ -419,14 +419,18 @@ describe('idempotency policy module validation at Nitro startup', () => {
   it('fails startup when the policy file default-exports an invalid shape', async () => {
     vi.resetModules()
     vi.doMock('#nuxt-endpoints/options', () => ({ default: disabledOpenApiOptions }))
-    vi.doMock('#nuxt-endpoints/server-handlers', () => ({ handlers: [] }))
+    vi.doMock('#nuxt-endpoints/server-handlers', () => ({
+      handlers: [],
+      routes: [],
+      forwardingRules: [],
+      baseURL: '/',
+    }))
     vi.doMock('#nuxt-endpoints/runtime', () => ({
       default: { idempotency: { storage: () => createMemoryIdempotencyStorage() } },
     }))
 
     const plugin = await import('../src/runtime/server-plugin')
-    const runPlugin = plugin.default as unknown as () => Promise<void>
-    await expect(runPlugin()).rejects.toThrow(
+    await expect(plugin.default({ fetch: vi.fn() })).rejects.toThrow(
       '[nuxt-endpoints] server/endpoints/runtime.ts must default-export a valid defineEndpointRuntime({ ... }) value.',
     )
 
@@ -441,15 +445,19 @@ describe('server route config validation at Nitro startup', () => {
   it('fails startup when JavaScript exports an invalid config', async () => {
     vi.resetModules()
     vi.doMock('#nuxt-endpoints/options', () => ({ default: disabledOpenApiOptions }))
-    vi.doMock('#nuxt-endpoints/server-handlers', () => ({ handlers: [] }))
+    vi.doMock('#nuxt-endpoints/server-handlers', () => ({
+      handlers: [],
+      routes: [],
+      forwardingRules: [],
+      baseURL: '/',
+    }))
     vi.doMock('#nuxt-endpoints/runtime', () => ({ default: undefined }))
     vi.doMock('#nuxt-endpoints/server-route-config', () => ({
       default: { routes: { 'api/users': { responses: {} } } },
     }))
 
     const plugin = await import('../src/runtime/server-plugin')
-    const runPlugin = plugin.default as unknown as () => Promise<void>
-    await expect(runPlugin()).rejects.toThrow(
+    await expect(plugin.default({ fetch: vi.fn() })).rejects.toThrow(
       '[nuxt-endpoints] server/routes.config.ts must default-export a valid defineServerRouteConfig({ ... }) value.',
     )
 
@@ -541,4 +549,36 @@ describe('method-group startup handling', () => {
       /has no matching member in its multi-method defineEndpoint\(\)/,
     )
   })
+})
+
+it('holds concurrent Nitro 2 requests until the endpoint registry is ready', async () => {
+  vi.resetModules()
+  vi.doMock('#nuxt-endpoints/options', () => ({ default: disabledOpenApiOptions }))
+  vi.doMock('#nuxt-endpoints/runtime', () => ({ default: undefined }))
+  vi.doMock('#nuxt-endpoints/server-route-config', () => ({ default: undefined }))
+  let resolve!: () => void
+  const promise = new Promise<void>((done) => {
+    resolve = done
+  })
+  vi.doMock('#nuxt-endpoints/server-handlers', async () => {
+    await promise
+    return { handlers: [], routes: [], forwardingRules: [], baseURL: '/' }
+  })
+  try {
+    const { default: initialize } = await import('../src/runtime/server-plugin')
+    const { waitForEndpointStartup } = await import('../src/runtime/platform/startup')
+    const ready = initialize({ localFetch: vi.fn() })
+    const requests = [waitForEndpointStartup(), waitForEndpointStartup()]
+    for (const request of requests) expect(request).toBe(ready)
+    resolve()
+    await ready
+    expect(waitForEndpointStartup()).toBeUndefined()
+  } finally {
+    resolve()
+    vi.doUnmock('#nuxt-endpoints/options')
+    vi.doUnmock('#nuxt-endpoints/runtime')
+    vi.doUnmock('#nuxt-endpoints/server-route-config')
+    vi.doUnmock('#nuxt-endpoints/server-handlers')
+    vi.resetModules()
+  }
 })

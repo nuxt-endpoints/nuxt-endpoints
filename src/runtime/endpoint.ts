@@ -6,6 +6,7 @@ import {
   prepareAuthorization,
   optionalApprovalStatuses,
   throwAuthorizationFailure,
+  isPolicyDenial,
   normalizeEndpointAuthorization,
 } from './authorization'
 import type {
@@ -40,8 +41,10 @@ import {
 import {
   createRuntimeError,
   defineRuntimeHandler,
+  getRuntimeParams,
   getRuntimeQuery,
   getRuntimeRequestHeaders,
+  getRuntimeResponseHeader,
   getRuntimeWebRequest,
   readRuntimeBinaryBody,
   readRuntimeBody,
@@ -83,6 +86,7 @@ import type {
   EndpointValidationFailure,
   EndpointValidationSource,
 } from './validation-error'
+import { normalizeQueryArrays, prepareQueryArrays } from './query-arrays'
 import { parseValidator } from './validator'
 import type { ValidationIssue, ValidatorSchema } from './validator'
 
@@ -338,12 +342,14 @@ export class DefinedEndpoint<const DEFINITION extends EndpointDefinition> {
         })
       : undefined
 
+    const queryArrays = prepareQueryArrays(this.definition.query)
     const handle = async (
       event: RuntimeEvent,
     ): Promise<EndpointHandlerSuccessBody<DEFINITION, unknown>> => {
       const contextResult = await buildContext(
         this.definition,
         event,
+        queryArrays,
         idempotencyOptions?.headerName,
         this.offeredMediaTypes,
         this.negotiates,
@@ -417,13 +423,13 @@ export class DefinedEndpoint<const DEFINITION extends EndpointDefinition> {
         }
         assertSupportedResponseBody(response.body)
       }
-      return applyEndpointResponse(event, response) as EndpointHandlerSuccessBody<
+      return applyEndpointResponse(event, response, this.definition) as EndpointHandlerSuccessBody<
         DEFINITION,
         unknown
       >
     }
     const eventHandler = defineRuntimeHandler(
-      policies || this.definition.middlewareResponses
+      policies || idempotencyOptions || this.definition.middlewareResponses
         ? async (event) => {
             try {
               return await handle(event)
@@ -439,6 +445,16 @@ export class DefinedEndpoint<const DEFINITION extends EndpointDefinition> {
                 return applyEndpointResponse(event, {
                   status: error.status,
                   body,
+                  headers: withVaryOnAccept(this.negotiates, {
+                    'content-type': 'application/json',
+                  }),
+                  explicitStatus: true,
+                }) as EndpointHandlerSuccessBody<DEFINITION, unknown>
+              }
+              if ((policies || idempotencyOptions) && isPolicyDenial(error)) {
+                return applyEndpointResponse(event, {
+                  status: 403,
+                  body: { statusCode: 403, statusMessage: 'Forbidden' },
                   headers: withVaryOnAccept(this.negotiates, {
                     'content-type': 'application/json',
                   }),
@@ -1240,6 +1256,7 @@ export function defineEndpointHandler<const DEFINITION extends EndpointDefinitio
 async function buildContext<DEFINITION extends EndpointDefinition>(
   definition: DEFINITION,
   event: RuntimeEvent,
+  queryArrays: ReturnType<typeof prepareQueryArrays>,
   excludedHeaderName?: string,
   offeredMediaTypes: readonly string[] = [],
   negotiates = false,
@@ -1271,10 +1288,13 @@ async function buildContext<DEFINITION extends EndpointDefinition>(
     responseMediaType = offeredMediaTypes[0]
   }
 
-  const params = await parsePart(definition.params, event.context.params || {})
+  const params = await parsePart(definition.params, getRuntimeParams(event))
   if (!params.success) return validationFailure(event, 'params', params.issues)
 
-  const query = await parsePart(definition.query, getRuntimeQuery(event))
+  const query = await parsePart(
+    definition.query,
+    normalizeQueryArrays(getRuntimeQuery(event), queryArrays),
+  )
   if (!query.success) return validationFailure(event, 'query', query.issues)
 
   const headers = await parsePart(
@@ -1682,7 +1702,11 @@ export function normalizeRouteIdentity(identity: EndpointRouteIdentity): Endpoin
   return { method: identity.method.toLowerCase(), routeTemplate: identity.routeTemplate }
 }
 
-function applyEndpointResponse(event: RuntimeEvent, response: EndpointRuntimeResponse): unknown {
+function applyEndpointResponse(
+  event: RuntimeEvent,
+  response: EndpointRuntimeResponse,
+  definition?: EndpointDefinition,
+): unknown {
   if (response.explicitStatus) {
     setRuntimeResponseStatus(event, response.status)
   }
@@ -1690,6 +1714,22 @@ function applyEndpointResponse(event: RuntimeEvent, response: EndpointRuntimeRes
     setRuntimeResponseHeaders(event, { ...response.headers })
   }
   const { body } = response
+  // H3 sends bare strings as text. Only encode declared JSON strings, after
+  // respond() headers have taken precedence over headers set on the event.
+  if (typeof body === 'string' && definition && response.status !== 204) {
+    const contract = getResponseContract(definition, response.status)
+    if (contract && !isMediaResponseContract(contract)) {
+      const type = getRuntimeResponseHeader(event, 'content-type')
+      if (type && !isJsonMediaType(type)) return body
+      const json = JSON.stringify(body)
+      if (!type) setRuntimeResponseHeaders(event, { 'content-type': 'application/json' })
+      if (getRuntimeResponseHeader(event, 'content-length') !== undefined)
+        setRuntimeResponseHeaders(event, {
+          'content-length': String(new TextEncoder().encode(json).byteLength),
+        })
+      return json
+    }
+  }
   if (!response.explicitStatus || response.status !== 204) return body
 
   const stream = body instanceof Response ? body.body : body

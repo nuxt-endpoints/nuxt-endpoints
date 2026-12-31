@@ -39,6 +39,11 @@ export function setRuntimeResponseStatus(
   setResponseStatus(event, status)
 }
 
+export function getRuntimeResponseHeader(event: RuntimeEvent, name: string): string | undefined {
+  const value = getResponseHeader(event, name)
+  return value == null ? undefined : String(value)
+}
+
 export function setRuntimeResponseHeaders(
   event: RuntimeEvent,
   headers: Record<string, string>,

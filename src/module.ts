@@ -182,6 +182,7 @@ type EndpointDetection =
 type NitroWithEndpointHandlers = NitroRouteHandlerSource & {
   options: {
     scanDirs: string[]
+    routeRules?: Record<string, { proxy?: unknown; redirect?: unknown }>
     dev?: boolean
     experimental?: { openAPI?: boolean }
     openAPI?: { route?: string; production?: false | 'runtime' | 'prerender' }
@@ -275,6 +276,24 @@ const nuxtEndpointsModule: NuxtEndpointsModule = defineNuxtModule<EndpointsModul
         }
       })
     }
+    let forwardingRules: string[] = []
+    let routePatterns: { route: string; method?: string }[] = []
+    const serverModule = JSON.stringify(toImportPath(resolve('./runtime/server')))
+    addServerTemplate({
+      filename: '#nuxt-endpoints/server',
+      getContents: () => `export {getEndpointContract,invokeEndpoint} from ${serverModule}\n`,
+    })
+    addTypeTemplate(
+      {
+        filename: 'types/endpoints-server.d.ts',
+        getContents: () => `declare module '#nuxt-endpoints/server' {
+        type Server = import(${serverModule}).EndpointServer<import('./endpoints').EndpointRouteMap>
+        export const getEndpointContract: Server['getEndpointContract']
+        export const invokeEndpoint: Server['invokeEndpoint']
+      }\n`,
+      },
+      { nitro: true, nuxt: true },
+    )
     let endpointHandlerManifest: EndpointRouteHandler[] | undefined
     // An explicit module option resolves immediately; the convention lookup is
     // deferred to `nitro:init` so it can walk Nitro's own resolved scanDirs
@@ -322,7 +341,13 @@ const nuxtEndpointsModule: NuxtEndpointsModule = defineNuxtModule<EndpointsModul
             '[nuxt-endpoints] Endpoint handler manifest was requested before Nitro route discovery completed.',
           )
         }
-        return generateEndpointHandlerManifest(endpointHandlerManifest)
+        return (
+          `import { useRuntimeConfig } from '${nitro3 ? 'nitro/runtime-config' : 'nitropack/runtime'}'\n` +
+          `export const baseURL = useRuntimeConfig().app.baseURL\n` +
+          generateEndpointHandlerManifest(endpointHandlerManifest) +
+          `export const routes = ${JSON.stringify(routePatterns)}\n` +
+          `export const forwardingRules = ${JSON.stringify(forwardingRules)}\n`
+        )
       },
     })
     addServerTemplate({
@@ -442,6 +467,12 @@ const nuxtEndpointsModule: NuxtEndpointsModule = defineNuxtModule<EndpointsModul
           serverRouteConfigPathResolved = true
         }
         const serverHandlers = collectNitroRouteHandlers(nitro)
+        forwardingRules = Object.entries(nitro.options.routeRules ?? {})
+          .filter(([, rule]) => rule.proxy || rule.redirect)
+          .map(([pattern]) => pattern)
+        routePatterns = serverHandlers.flatMap(({ route, method, middleware }) =>
+          route && !middleware ? [{ route, method }] : [],
+        )
         const handlers = await composeHandlers(
           serverHandlers,
           loaders,
@@ -499,6 +530,10 @@ const nuxtEndpointsModule: NuxtEndpointsModule = defineNuxtModule<EndpointsModul
 
     nuxt.options.build.transpile.push(resolve('./runtime'))
     addServerPlugin(resolve('./runtime/server-plugin'))
+    addServerHandler({
+      middleware: true,
+      handler: resolve(nitro3 ? './runtime/invocation-middleware' : './runtime/startup-middleware'),
+    })
     addServerPlugin(resolve('./runtime/form-plugin'))
     // With no route declaring `form`, the generated map is empty and this
     // middleware returns after one pathname lookup.
