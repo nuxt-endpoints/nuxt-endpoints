@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import { z } from 'zod'
 import { normalizeQueryArrays, prepareQueryArrays } from '../src/runtime/query-arrays'
+import { toJsonSchema } from '../src/runtime/validator'
 
 it('lets validators enforce array length and preserves optional defaults and unions', () => {
   const schema = z.object({
@@ -57,4 +58,46 @@ it('leaves conflicting definitions in intersections to the validator', () => {
     z.object({ tag: z.array(z.string()) }),
   )
   expect(prepareQueryArrays(query)).toEqual([])
+})
+
+it.each(['object', 'intersection'])(
+  'preserves Zod query preprocessing and catch inputs in an %s',
+  (kind) => {
+    const list = z.array(z.string()).meta({ id: 'QueryList' })
+    const fields = z.object({
+      tags: z.preprocess((value) => (typeof value === 'string' ? value.split(',') : value), list),
+      missing: z.preprocess((value) => value ?? ['all'], z.array(z.string())),
+      fallback: z.array(z.string()).catch(['all']),
+      optional: list.catch(['other']).optional(),
+      plain: list,
+      size: z.array(z.string()).transform((values) => values.length),
+    })
+    const schema = kind === 'object' ? fields : z.intersection(z.object({}), fields)
+    const arrays = prepareQueryArrays(schema)
+    const input = { tags: 'red,blue', plain: 'red', size: 'blue' }
+    expect(schema.parse(normalizeQueryArrays(input, arrays))).toEqual({
+      tags: ['red', 'blue'],
+      missing: ['all'],
+      fallback: ['all'],
+      plain: ['red'],
+      size: 1,
+    })
+    expect(
+      schema.parse(normalizeQueryArrays({ ...input, optional: 'red', fallback: 'blue' }, arrays)),
+    ).toMatchObject({
+      optional: ['other'],
+      fallback: ['all'],
+    })
+  },
+)
+
+it('keeps the public input schema intact when inspecting query arrays', () => {
+  const query = z.object({
+    tags: z.preprocess((value) => value, z.array(z.string())),
+    fallback: z.array(z.string()).catch(['all']),
+  })
+  expect(prepareQueryArrays(query)).toEqual([])
+  expect(toJsonSchema(query, {}, { mode: 'input' })).toMatchObject({
+    properties: { tags: { type: 'array' }, fallback: { type: 'array' } },
+  })
 })
