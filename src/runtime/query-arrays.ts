@@ -1,4 +1,5 @@
 import { createJsonSchemaContext, toJsonSchema, type JsonSchema } from './validator'
+import { isZodV4SchemaLike, zodV4ToOpenApiSchema } from './validators/zod'
 
 function resolveField(value: unknown, schemas: Record<string, JsonSchema>) {
   const prefix = '#/components/schemas/'
@@ -20,7 +21,9 @@ export function prepareQueryArrays(schema: unknown) {
   if (!schema) return []
   try {
     const context = createJsonSchemaContext()
-    const input = toJsonSchema(schema, context, { mode: 'input' })
+    const input = isZodV4SchemaLike(schema)
+      ? zodV4ToOpenApiSchema(schema, context, 'query')
+      : toJsonSchema(schema, context, { mode: 'input' })
     const schemas = context.components?.schemas ?? {}
     const seen = new Set<object>()
     const required = new Set<string>()
