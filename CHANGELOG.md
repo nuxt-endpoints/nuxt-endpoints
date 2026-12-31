@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.18.1](https://github.com/nuxt-endpoints/nuxt-endpoints/compare/v0.18.0...v0.18.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* discard new discovery cache entries after a failed circular import ([#33](https://github.com/nuxt-endpoints/nuxt-endpoints/issues/33)) ([32cc6e7](https://github.com/nuxt-endpoints/nuxt-endpoints/commit/32cc6e7105e1e66839a46e249904a2ff39183d04))
+
+
+### Performance Improvements
+
+* reuse shared imports during production endpoint discovery ([#31](https://github.com/nuxt-endpoints/nuxt-endpoints/issues/31)) ([75fc692](https://github.com/nuxt-endpoints/nuxt-endpoints/commit/75fc692cc9518673d0bcb90f1699629c57b69191)), closes [#29](https://github.com/nuxt-endpoints/nuxt-endpoints/issues/29)
+
 ## [0.18.0](https://github.com/nuxt-endpoints/nuxt-endpoints/compare/v0.17.0...v0.18.0) (2026-12-28)
 
 
