@@ -5,7 +5,7 @@ import { describe, expect, it, onTestFinished } from 'vitest'
 import {
   analyzeEndpointContractSource,
   assertEndpointModuleEvaluated,
-  createContractModuleLoaders,
+  createRouteLoader,
   hasEndpointDefinition,
   resolveEndpointCarrierSource,
 } from '../src/discovery'
@@ -99,50 +99,28 @@ describe('canonical route module evaluation', () => {
   })
 })
 
-describe('route discovery module cache', () => {
-  async function fixture() {
+it.each([
+  { dev: false, _prepare: false, expected: 1 },
+  { dev: true, _prepare: false, expected: 2 },
+  { dev: false, _prepare: true, expected: 2 },
+])(
+  'shares imports only in production (dev=$dev, prepare=$_prepare)',
+  async ({ dev, _prepare, expected }) => {
     const rootDir = await mkdtemp(join(tmpdir(), 'ne-discovery-'))
     onTestFinished(() => rm(rootDir, { recursive: true, force: true }))
     const shared = join(rootDir, 'shared.ts')
-    const edit = (version: number) =>
-      writeFile(shared, `export const schema = { version: ${version} }`)
-    await edit(1)
-    const source = "import { schema } from '#shared'; export default schema"
-    const routes = ['one.get.ts', 'two.get.ts'].map((file) => join(rootDir, file))
-    await Promise.all(routes.map((path) => writeFile(path, source)))
+    const source = "export { version } from '#shared'"
+    const one = join(rootDir, 'one.get.ts')
+    const two = join(rootDir, 'two.get.ts')
+    await writeFile(one, source)
+    await writeFile(two, source)
 
-    function scan(dev = false, _prepare = false) {
-      const loaders = createContractModuleLoaders(
-        { rootDir, alias: { '#shared': shared }, dev, _prepare },
-        () => () => {},
-      )
-      return async (path: string) => {
-        const { module, error } = await loaders.loadModule(path, source)
-        if (error) throw error
-        return (module as { default: unknown }).default
-      }
-    }
-    return { edit, routes, scan }
-  }
-
-  it('evaluates shared imports once per production pass and picks up edits on the next build', async () => {
-    const { edit, routes, scan } = await fixture()
-    const load = scan()
-    const first = await load(routes[0])
-    expect(first).toEqual({ version: 1 })
-    expect(await load(routes[1])).toBe(first)
-    await edit(2)
-    expect(await scan()(routes[0])).toEqual({ version: 2 })
-  })
-
-  it.each([
-    { dev: true, _prepare: false },
-    { dev: false, _prepare: true },
-  ])('reloads shared imports with dev=$dev and prepare=$_prepare', async ({ dev, _prepare }) => {
-    const { edit, routes, scan } = await fixture()
-    const load = scan(dev, _prepare)
-    expect(await load(routes[0])).toEqual({ version: 1 })
-    await edit(2)
-    expect(await load(routes[0])).toEqual({ version: 2 })
-  })
-})
+    const options = { rootDir, alias: { '#shared': shared }, dev, _prepare }
+    const load = createRouteLoader(options)
+    await writeFile(shared, 'export const version = 1')
+    expect(await load(one, source)).toMatchObject({ version: 1 })
+    await writeFile(shared, 'export const version = 2')
+    expect(await load(two, source)).toMatchObject({ version: expected })
+    expect(await createRouteLoader(options)(one, source)).toMatchObject({ version: 2 })
+  },
+)

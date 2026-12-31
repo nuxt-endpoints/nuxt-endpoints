@@ -1,35 +1,22 @@
 import type { NuxtOptions } from '@nuxt/schema'
-import { createJiti, type ModuleCache } from 'jiti'
+import { createJiti } from 'jiti'
 
 export type EndpointContractAnalysis = { kind: 'none' } | { kind: 'co-located' }
 
-export type ContractModuleLoaders = {
-  loadModule: (path: string, source: string) => Promise<{ module?: unknown; error?: unknown }>
-}
+export type LoadRouteModule = (filename: string, source: string) => Promise<unknown>
 
-export function createContractModuleLoaders(
-  { rootDir, alias, dev, _prepare }: Pick<NuxtOptions, 'rootDir' | 'alias' | 'dev' | '_prepare'>,
-  installGlobals: () => () => void,
-): ContractModuleLoaders {
-  // Jiti's moduleCache shares Node's process-wide require cache. Limit reuse
-  // to the imports of routes evaluated in this one production discovery pass.
+export function createRouteLoader({
+  rootDir,
+  alias,
+  dev,
+  _prepare,
+}: Pick<NuxtOptions, 'rootDir' | 'alias' | 'dev' | '_prepare'>): LoadRouteModule {
   const jiti = createJiti(rootDir, { alias, moduleCache: false })
-  const cache: ModuleCache | undefined = dev || _prepare ? undefined : {}
-  return {
-    async loadModule(path, source) {
-      const restoreGlobals = installGlobals()
-      try {
-        const module = cache
-          ? await jiti.evalModule(source, { filename: path, async: true, cache })
-          : await jiti.import(path)
-        return { module }
-      } catch (error) {
-        return { error }
-      } finally {
-        restoreGlobals()
-      }
-    },
-  }
+  if (dev || _prepare) return (path) => jiti.import(path)
+
+  // Share imports within one scan without populating Node's process-wide require cache.
+  const cache = {}
+  return async (filename, source) => jiti.evalModule(source, { filename, async: true, cache })
 }
 
 export type EndpointCarrierSource = { kind: 'skip' } | { kind: 'route-module' }

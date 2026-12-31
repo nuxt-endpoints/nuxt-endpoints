@@ -27,10 +27,10 @@ import {
 import type { EndpointRouteHandler } from './codegen'
 import {
   assertEndpointModuleEvaluated,
-  createContractModuleLoaders,
+  createRouteLoader,
   resolveEndpointCarrierSource,
 } from './discovery'
-import type { ContractModuleLoaders } from './discovery'
+import type { LoadRouteModule } from './discovery'
 import { collectNitroRouteHandlers } from './nitro-route-handlers'
 import type { NitroRouteHandlerDescriptor, NitroRouteHandlerSource } from './nitro-route-handlers'
 import { idempotencyMetadataWithoutRuntimeMessage } from './runtime/endpoint'
@@ -430,7 +430,7 @@ const nuxtEndpointsModule: NuxtEndpointsModule = defineNuxtModule<EndpointsModul
         const serverHandlers = collectNitroRouteHandlers(nitro)
         const handlers = await composeHandlers(
           serverHandlers,
-          createContractModuleLoaders(nuxt.options, installEndpointServerImportGlobals),
+          createRouteLoader(nuxt.options),
           runtimePath !== undefined,
           requireAuthorizationDeclaration,
         )
@@ -535,7 +535,7 @@ export default nuxtEndpointsModule
 
 async function composeHandlers(
   handlers: NitroRouteHandlerDescriptor[],
-  loaders: ContractModuleLoaders,
+  loadRoute: LoadRouteModule,
   policyFileExists: boolean,
   requireAuthorizationDeclaration: boolean,
 ): Promise<EndpointRouteHandler[]> {
@@ -630,7 +630,7 @@ async function composeHandlers(
     }
     const route = handler.route
 
-    const detection = await detectEndpoint(handler, loaders)
+    const detection = await detectEndpoint(handler, loadRoute)
     if (!detection) {
       continue
     }
@@ -710,7 +710,7 @@ function isScannedRouteSource(handlerPath: string): boolean {
 
 async function detectEndpoint(
   handler: NitroRouteHandlerDescriptor,
-  loaders: ContractModuleLoaders,
+  loadRoute: LoadRouteModule,
 ): Promise<EndpointDetection | null> {
   if (!isScannedRouteSource(handler.handler)) {
     return null
@@ -723,16 +723,20 @@ async function detectEndpoint(
   if (source.kind === 'skip') {
     return null
   }
-  const loadResult = await loaders.loadModule(handler.handler, fileContent)
-  const routeModuleEndpoint = getEndpointFromRouteModule(
-    loadResult.module as EndpointRouteModule | undefined,
-  )
-  if (routeModuleEndpoint) {
-    return routeModuleEndpoint
+  const restoreGlobals = installEndpointServerImportGlobals()
+  let routeModule: EndpointRouteModule | undefined
+  try {
+    routeModule = (await loadRoute(handler.handler, fileContent)) as EndpointRouteModule
+  } catch (error) {
+    assertEndpointModuleEvaluated(fileContent, handler.handler, error)
+    return null
+  } finally {
+    restoreGlobals()
   }
 
-  assertEndpointModuleEvaluated(fileContent, handler.handler, loadResult.error)
-  return null
+  const endpoint = getEndpointFromRouteModule(routeModule)
+  if (!endpoint) assertEndpointModuleEvaluated(fileContent, handler.handler)
+  return endpoint
 }
 
 function getEndpointFromRouteModule(
