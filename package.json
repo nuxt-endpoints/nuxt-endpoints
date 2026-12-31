@@ -51,6 +51,18 @@
     "./client": {
       "types": "./dist/runtime/external.d.ts",
       "import": "./dist/runtime/external.js"
+    },
+    "./testing": {
+      "types": "./dist/runtime/testing.d.ts",
+      "import": "./dist/runtime/testing.js"
+    },
+    "./testing/msw": {
+      "types": "./dist/runtime/testing-msw.d.ts",
+      "import": "./dist/runtime/testing-msw.js"
+    },
+    "./testing/playwright": {
+      "types": "./dist/runtime/testing-playwright.d.ts",
+      "import": "./dist/runtime/testing-playwright.js"
     }
   },
   "publishConfig": {
@@ -112,10 +124,13 @@
     "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^22.19.1",
     "@typescript/native": "npm:typescript@^7.0.2",
+    "ajv": "^8.21.0",
+    "ajv-formats": "^3.0.1",
     "better-sqlite3": "^12.11.1",
     "codemirror": "^6.0.2",
     "effect": "^3.21.3",
     "eslint": "^10.9.1",
+    "msw": "^2.15.0",
     "nuxt": "^4.7.0",
     "oxfmt": "^0.81.0",
     "oxlint": "^1.96.0",
@@ -131,6 +146,8 @@
   },
   "peerDependencies": {
     "@pinia/colada": ">=1.4.3",
+    "ajv": "^8.21.0",
+    "ajv-formats": "^3.0.1",
     "effect": "^3.21.0",
     "nuxt": "^4.4.2",
     "valibot": "^1.4.0",
@@ -147,6 +164,12 @@
       "optional": true
     },
     "zod": {
+      "optional": true
+    },
+    "ajv": {
+      "optional": true
+    },
+    "ajv-formats": {
       "optional": true
     }
   },

@@ -79,13 +79,16 @@ function mediaType(value: string | null) {
   return value?.split(';', 1)[0]?.trim().toLowerCase()
 }
 
-export function responseContract(route: WireRoute, response: Response) {
+export function responseContracts(route: WireRoute, response: Response) {
   const media = mediaType(response.headers.get('content-type'))
   const candidates = route.responses.filter((r) => r.status === response.status)
   if (!candidates.length) throw new TypeError('Undeclared HTTP status ' + response.status)
-  const match = candidates.find((r) => !r.media || mediaType(r.media) === media)
-  if (!match) throw new TypeError('Unexpected Content-Type for HTTP ' + response.status)
-  return match
+  const matches = candidates.filter((r) => !r.media || mediaType(r.media) === media)
+  if (!matches.length) throw new TypeError('Unexpected Content-Type for HTTP ' + response.status)
+  return matches
+}
+function responseContract(route: WireRoute, response: Response) {
+  return responseContracts(route, response)[0]!
 }
 export function assertWireContract(contract: WireContract) {
   if (

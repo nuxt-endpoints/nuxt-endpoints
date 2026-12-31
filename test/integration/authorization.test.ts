@@ -1,3 +1,4 @@
+import { createEndpointTesting } from '../../src/runtime/testing'
 import { createExternalEndpointClient, type WireContract } from '../../src/runtime/external'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
@@ -177,10 +178,23 @@ if (process.env.NUXT_ENDPOINTS_E2E === '1') {
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ id }),
         })
-      const allowed = await post(1)
+      const file = new URL('../fixtures/authorization/.nuxt/contract/index.js', import.meta.url)
+      const { contract } = (await import(/* @vite-ignore */ file.href)) as {
+        contract: WireContract
+      }
+      const { testEndpoint } = createEndpointTesting(contract)
+      const allowed = await testEndpoint('/api/resources', {
+        method: 'post',
+        expectedStatus: 200,
+        request: () => post(1),
+      })
       expect(allowed.status).toBe(200)
       await expect(allowed.json()).resolves.toEqual({ id: 1 })
-      expect((await post(2)).status).toBe(403)
+      await testEndpoint('/api/resources', {
+        method: 'post',
+        expectedStatus: 403,
+        request: () => post(2),
+      })
 
       const missing = await fetch('/api/resources', {
         method: 'POST',

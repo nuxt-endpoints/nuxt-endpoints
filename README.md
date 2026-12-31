@@ -65,6 +65,12 @@ else if (data.value) console.log(data.value.name)
 
 Nuxt Endpoints supports Nuxt 4.4.2 and later Nuxt 4 releases. On Nuxt 4.4 and 4.5, use the generated `$endpoint` and `useEndpoint` clients. See [Compatibility](https://nuxt-endpoints.github.io/nuxt-endpoints/docs/getting-started#compatibility) for Nitro version support.
 
+## Integration guides
+
+- [Call endpoints inside Nitro and expose selected MCP tools](./site/content/docs/server-tools.md)
+- [Stream typed events with Fetch and Vue](./site/content/docs/event-streams.md)
+- [Export a client contract and check mock or live responses](./site/content/docs/external-contracts.md)
+
 ## Contributing
 
 See [CONTRIBUTING.md](./CONTRIBUTING.md) for local setup, checks, and guidelines.
