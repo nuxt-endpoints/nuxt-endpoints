@@ -150,3 +150,17 @@ it.each(["import('./optional')", "import('./nested')", 'read()'])(
     )
   },
 )
+
+it('does not reuse the completed side of a failed circular import', async () => {
+  const rootDir = await mkdtemp(join(tmpdir(), 'ne-discovery-'))
+  onTestFinished(() => rm(rootDir, { recursive: true, force: true }))
+  await writeFile(join(rootDir, 'optional.ts'), "import './shared'; throw new Error('unavailable')")
+  await writeFile(join(rootDir, 'shared.ts'), "import './optional'; export const name = 'shared'")
+  const load = createRouteLoader({ rootDir, alias: {}, dev: false, _prepare: false })
+
+  const first = "try { await import('./optional') } catch {} export const name = 'fallback'"
+  expect(await load(join(rootDir, 'one.get.ts'), first)).toMatchObject({ name: 'fallback' })
+  await expect(
+    load(join(rootDir, 'two.get.ts'), "export { name } from './shared'"),
+  ).rejects.toThrow('unavailable')
+})
