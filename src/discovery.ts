@@ -14,19 +14,17 @@ export function createRouteLoader({
   const jiti = createJiti(rootDir, { alias, moduleCache: false })
   if (dev || _prepare) return (path) => jiti.import(path)
 
-  // Jiti caches a module before evaluating it, even if a route catches an import
-  // failure. Keep completed imports on the prototype so each scan step only
-  // needs to inspect the entries added while evaluating this route.
+  // Inherit completed imports so only this route's new entries need checking.
+  // With a circular import, even a loaded module can depend on a failed one.
   const shared: ModuleCache = {}
   const cache = Object.create(shared) as ModuleCache
   return async (filename, source) => {
     try {
       return await jiti.evalModule(source, { filename, async: true, cache })
     } finally {
-      for (const [id, entry] of Object.entries(cache)) {
-        if (entry.loaded) shared[id] = entry
-        delete cache[id]
-      }
+      const ids = Object.keys(cache)
+      if (ids.every((id) => cache[id].loaded)) Object.assign(shared, cache)
+      for (const id of ids) delete cache[id]
     }
   }
 }
