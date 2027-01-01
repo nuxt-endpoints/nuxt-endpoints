@@ -118,16 +118,21 @@ it.each([
     const options = { rootDir, alias: { '#shared': shared }, dev, _prepare }
     const load = createRouteLoader(options)
     await writeFile(shared, 'export const version = 1')
-    expect(await load(one, source)).toMatchObject({ version: 1 })
+    expect(await load(one)).toMatchObject({ version: 1 })
     await writeFile(shared, 'export const version = 2')
-    expect(await load(two, source)).toMatchObject({ version: expected })
-    expect(await createRouteLoader(options)(one, source)).toMatchObject({ version: 2 })
+    expect(await load(two)).toMatchObject({ version: expected })
+    expect(await createRouteLoader(options)(one)).toMatchObject({ version: expected })
   },
 )
 
-it.each(["import('./optional')", "import('./nested')", 'read()'])(
-  'retries a failed %s in the next route even when the error was caught',
-  async (attempt) => {
+it.each([
+  { attempt: "import('./optional')", dev: false, _prepare: false },
+  { attempt: "import('./nested')", dev: false, _prepare: false },
+  { attempt: 'read()', dev: true, _prepare: false },
+  { attempt: 'read()', dev: false, _prepare: true },
+])(
+  'retries a failed $attempt in the next route (dev=$dev, prepare=$_prepare)',
+  async ({ attempt, dev, _prepare }) => {
     const rootDir = await mkdtemp(join(tmpdir(), 'ne-discovery-'))
     onTestFinished(() => rm(rootDir, { recursive: true, force: true }))
     await writeFile(
@@ -136,31 +141,31 @@ it.each(["import('./optional')", "import('./nested')", 'read()'])(
     )
     await writeFile(join(rootDir, 'nested.ts'), "import './optional'; export const name = 'nested'")
     await writeFile(join(rootDir, 'shared.ts'), "export const read = () => import('./optional')")
-    const load = createRouteLoader({ rootDir, alias: {}, dev: false, _prepare: false })
+    const load = createRouteLoader({ rootDir, alias: {}, dev, _prepare })
     for (const route of ['one', 'two', 'three']) {
       const source = `
         import { read } from './shared'
         export let name = '${route}'
         try { name = (await ${attempt}).name } catch {}
       `
-      expect(await load(join(rootDir, route + '.get.ts'), source)).toMatchObject({ name: route })
+      const file = join(rootDir, route + '.get.ts')
+      await writeFile(file, source)
+      expect(await load(file)).toMatchObject({ name: route })
     }
-    await expect(load(join(rootDir, 'strict.get.ts'), "import './optional'")).rejects.toThrow(
-      'unavailable',
-    )
+    const strict = join(rootDir, 'strict.get.ts')
+    await writeFile(strict, "import './optional'")
+    await expect(load(strict)).rejects.toThrow('unavailable')
   },
 )
 
-it('does not reuse the completed side of a failed circular import', async () => {
+it('propagates an uncaught failure in a circular import during production discovery', async () => {
   const rootDir = await mkdtemp(join(tmpdir(), 'ne-discovery-'))
   onTestFinished(() => rm(rootDir, { recursive: true, force: true }))
   await writeFile(join(rootDir, 'optional.ts'), "import './shared'; throw new Error('unavailable')")
   await writeFile(join(rootDir, 'shared.ts'), "import './optional'; export const name = 'shared'")
   const load = createRouteLoader({ rootDir, alias: {}, dev: false, _prepare: false })
 
-  const first = "try { await import('./optional') } catch {} export const name = 'fallback'"
-  expect(await load(join(rootDir, 'one.get.ts'), first)).toMatchObject({ name: 'fallback' })
-  await expect(
-    load(join(rootDir, 'two.get.ts'), "export { name } from './shared'"),
-  ).rejects.toThrow('unavailable')
+  const route = join(rootDir, 'one.get.ts')
+  await writeFile(route, "import './optional'")
+  await expect(load(route)).rejects.toThrow('unavailable')
 })

@@ -1,9 +1,9 @@
 import type { NuxtOptions } from '@nuxt/schema'
-import { createJiti, type ModuleCache } from 'jiti'
+import { createJiti } from 'jiti'
 
 export type EndpointContractAnalysis = { kind: 'none' } | { kind: 'co-located' }
 
-export type LoadRouteModule = (filename: string, source: string) => Promise<unknown>
+export type LoadRouteModule = (filename: string) => Promise<unknown>
 
 export function createRouteLoader({
   rootDir,
@@ -11,22 +11,8 @@ export function createRouteLoader({
   dev,
   _prepare,
 }: Pick<NuxtOptions, 'rootDir' | 'alias' | 'dev' | '_prepare'>): LoadRouteModule {
-  const jiti = createJiti(rootDir, { alias, moduleCache: false })
-  if (dev || _prepare) return (path) => jiti.import(path)
-
-  // Inherit completed imports so only this route's new entries need checking.
-  // With a circular import, even a loaded module can depend on a failed one.
-  const shared: ModuleCache = {}
-  const cache = Object.create(shared) as ModuleCache
-  return async (filename, source) => {
-    try {
-      return await jiti.evalModule(source, { filename, async: true, cache })
-    } finally {
-      const ids = Object.keys(cache)
-      if (ids.every((id) => cache[id].loaded)) Object.assign(shared, cache)
-      for (const id of ids) delete cache[id]
-    }
-  }
+  const jiti = createJiti(rootDir, { alias, moduleCache: !dev && !_prepare })
+  return (path) => jiti.import(path)
 }
 
 export type EndpointCarrierSource = { kind: 'skip' } | { kind: 'route-module' }

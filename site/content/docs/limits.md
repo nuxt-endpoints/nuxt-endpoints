@@ -20,6 +20,16 @@ database connections or start other runtime infrastructure there. Put
 request-time wiring in `server/endpoints/runtime.ts`. Routes that do not use
 the canonical endpoint authoring form are skipped.
 
+Production builds use Jiti’s process-wide module cache. If you run multiple
+builds programmatically, start a fresh Node.js process for each build so
+changes to routes and shared schemas take effect. Development and
+`nuxt prepare` keep this cache disabled.
+
+Keep contract imports acyclic and let import errors propagate. If a route
+catches a failed import in a cycle or a shared lazy loader, Jiti can reuse
+a partially initialized module in production. A later route may then see an
+undefined export or miss the original error.
+
 ### Endpoint discovery fails closed
 
 On both Nitro 2 and Nitro 3, generation stops if Jiti cannot evaluate a `defineEndpoint` module or its default export lacks route metadata. Partial contracts are not reconstructed from source parsing because that could make client types, runtime metadata, and OpenAPI disagree. Ordinary Nitro routes remain unaffected.

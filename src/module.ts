@@ -726,7 +726,7 @@ async function detectEndpoint(
   const restoreGlobals = installEndpointServerImportGlobals()
   let routeModule: EndpointRouteModule | undefined
   try {
-    routeModule = (await loadRoute(handler.handler, fileContent)) as EndpointRouteModule
+    routeModule = (await loadRoute(handler.handler)) as EndpointRouteModule
   } catch (error) {
     assertEndpointModuleEvaluated(fileContent, handler.handler, error)
     return null
