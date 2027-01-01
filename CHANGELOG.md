@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.2](https://github.com/nuxt-endpoints/nuxt-endpoints/compare/v0.18.1...v0.18.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* reuse Jiti's process-wide module cache during production builds ([#35](https://github.com/nuxt-endpoints/nuxt-endpoints/issues/35)) ([1a7fe27](https://github.com/nuxt-endpoints/nuxt-endpoints/commit/1a7fe27d3ec1135bbfab5194fe8554bbbf02e312))
+
 ## [0.18.1](https://github.com/nuxt-endpoints/nuxt-endpoints/compare/v0.18.0...v0.18.1) (2026-12-31)
 
 
